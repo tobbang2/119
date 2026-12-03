@@ -1,0 +1,2844 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>119 소방안전체험관 — 통합 안전체험 키오스크</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0f172a;
+      font-family: 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', sans-serif;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0f172a;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      cursor: pointer;
+    }
+
+    /* 대기 모드 로컬 안내영상 레이어 */
+    #videoLayer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    #videoLayer.hidden {
+      display: none;
+    }
+
+    /* video 요소가 터치 이벤트를 가로채지 못하도록 pointer-events: none 적용 */
+    #promoVideo, #fallbackStandby {
+      pointer-events: none;
+    }
+
+    #promoVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* 영상 파일이 없을 때 표시되는 자체 대기 화면 */
+    #fallbackStandby {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 35%, #1e3a8a 0%, #0f172a 75%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      text-align: center;
+      padding: 40px;
+    }
+
+    #fallbackStandby.hidden {
+      display: none;
+    }
+
+    .standby-badge {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #fff;
+      font-size: clamp(18px, 2vw, 30px);
+      font-weight: 900;
+      padding: 12px 36px;
+      border-radius: 999px;
+      margin-bottom: 24px;
+      box-shadow: 0 8px 25px rgba(239, 68, 68, 0.45);
+      letter-spacing: 1px;
+    }
+
+    .standby-title {
+      font-size: clamp(32px, 4.5vw, 68px);
+      font-weight: 900;
+      line-height: 1.28;
+      margin-bottom: 22px;
+      text-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+    }
+
+    .standby-cards {
+      display: flex;
+      gap: 18px;
+      margin-bottom: 90px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .standby-card {
+      background: rgba(255, 255, 255, 0.1);
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-radius: 20px;
+      padding: 16px 24px;
+      font-size: clamp(16px, 1.5vw, 24px);
+      font-weight: 800;
+      color: #e2e8f0;
+      backdrop-filter: blur(6px);
+    }
+
+    /* 대기 화면 하단 터치 유도 배너 */
+    #touchBanner {
+      position: absolute;
+      bottom: 44px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.92);
+      border: 4px solid #facc15;
+      border-radius: 999px;
+      padding: 20px 52px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.65);
+      animation: bannerPulse 1.8s infinite ease-in-out;
+      pointer-events: none;
+    }
+
+    .banner-icon {
+      font-size: clamp(28px, 3vw, 46px);
+      animation: waveHand 1.2s infinite ease-in-out;
+    }
+
+    .banner-text {
+      color: #ffffff;
+      font-size: clamp(20px, 2.4vw, 38px);
+      font-weight: 900;
+      letter-spacing: -0.5px;
+      white-space: nowrap;
+    }
+
+    .banner-text span {
+      color: #facc15;
+    }
+
+    @keyframes bannerPulse {
+      0%, 100% { transform: translateX(-50%) scale(1); }
+      50% { transform: translateX(-50%) scale(1.05); }
+    }
+
+    @keyframes waveHand {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(-16deg); }
+      75% { transform: rotate(16deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="kioskCanvas" width="1920" height="1080"></canvas>
+
+    <!-- 대기 모드: 로컬 안내영상 + 하단 배너 -->
+    <div id="videoLayer">
+      <video id="promoVideo" src="promo.mp4" autoplay loop muted playsinline></video>
+      <div id="fallbackStandby" class="hidden">
+        <div class="standby-badge">119 소방안전체험관</div>
+        <div class="standby-title">위기 순간 내 생명을 지키는<br>5대 생활안전 행동요령 체험</div>
+        <div class="standby-cards">
+          <div class="standby-card">🧯 화재안전</div>
+          <div class="standby-card">🏚️ 지진안전</div>
+          <div class="standby-card">🏃 재난안전</div>
+          <div class="standby-card">🫀 심폐소생술</div>
+          <div class="standby-card">🫁 하임리히법</div>
+        </div>
+      </div>
+      <div id="touchBanner">
+        <div class="banner-icon">👆</div>
+        <div class="banner-text">화면을 터치해 <span>안전체험</span> 시작하기!</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const CANVAS_W = 1920;
+      const CANVAS_H = 1080;
+
+      const canvas = document.getElementById('kioskCanvas');
+      const ctx = canvas.getContext('2d');
+      const videoLayer = document.getElementById('videoLayer');
+      const promoVideo = document.getElementById('promoVideo');
+      const fallbackStandby = document.getElementById('fallbackStandby');
+
+      // 안내영상 로드 실패 시 자체 대기화면으로 전환
+      promoVideo.addEventListener('error', () => {
+        promoVideo.style.display = 'none';
+        fallbackStandby.classList.remove('hidden');
+      });
+      // 소스 없거나 로드 지연 대비
+      setTimeout(() => {
+        if (promoVideo.readyState === 0) {
+          fallbackStandby.classList.remove('hidden');
+        }
+      }, 800);
+
+      // =========================================================================
+      // 1. Web Audio API 효과음 합성 엔진 (외부 오디오 파일 불필요)
+      // =========================================================================
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function ensureAudio() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) audioCtx = new AudioContext();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, type = 'sine', duration = 0.14, volume = 0.18, slideTo = null) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) {
+          osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+        }
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      function playNoise(duration = 0.25, volume = 0.14, bandFreq = 1200) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const bufferSize = Math.floor(ac.sampleRate * duration);
+        const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        const noise = ac.createBufferSource();
+        noise.buffer = buffer;
+        const filter = ac.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = bandFreq;
+        const gain = ac.createGain();
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ac.destination);
+        noise.start(now);
+      }
+
+      const SFX = {
+        tap: () => playTone(560, 'sine', 0.09, 0.14, 740),
+        pin: () => { playTone(880, 'triangle', 0.12, 0.2, 1320); },
+        spray: () => playNoise(0.18, 0.14, 2200),
+        thud: () => playTone(135, 'triangle', 0.22, 0.26, 48),
+        cpr: () => playTone(210, 'sine', 0.11, 0.24, 95),
+        beep: () => playTone(980, 'sine', 0.08, 0.15),
+        shock: () => { playTone(320, 'sawtooth', 0.35, 0.22, 90); playNoise(0.25, 0.16, 900); },
+        thrust: () => { playTone(260, 'triangle', 0.16, 0.25, 110); },
+        wrong: () => { playTone(220, 'sawtooth', 0.25, 0.16, 150); },
+        success: () => {
+          playTone(523.25, 'triangle', 0.16, 0.2);
+          setTimeout(() => playTone(659.25, 'triangle', 0.16, 0.2), 110);
+          setTimeout(() => playTone(783.99, 'triangle', 0.18, 0.2), 220);
+          setTimeout(() => playTone(1046.5, 'triangle', 0.36, 0.24), 330);
+        }
+      };
+
+      // =========================================================================
+      // 2. 공통 상태, 화면 비율 좌표 보정, 터치 파동(Ripple)
+      // =========================================================================
+      const state = {
+        screen: 'MENU', // MENU | FIRE | EARTHQUAKE | DISASTER | CPR | HEIMLICH
+        lastActivity: Date.now(),
+        standbyLockUntil: 0,
+        lastTouchTime: 0,
+        pointerDown: false,
+        pointerPos: { x: 960, y: 540 },
+        ripples: [],
+        toast: { text: '', color: '#facc15', until: 0 },
+        completed: {
+          FIRE: false,
+          EARTHQUAKE: false,
+          DISASTER: false,
+          CPR: false,
+          HEIMLICH: false
+        }
+      };
+
+      function showToast(text, color = '#facc15', durationMs = 2000) {
+        state.toast = { text, color, until: performance.now() + durationMs };
+      }
+
+      function addRipple(x, y, color = '#38bdf8') {
+        state.ripples.push({ x, y, r: 12, maxR: 88, alpha: 0.9, color });
+      }
+
+      // object-fit: contain 레터박스 보정 좌표 변환
+      function clientToCanvas(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(rect.width / CANVAS_W, rect.height / CANVAS_H);
+        const renderW = CANVAS_W * scale;
+        const renderH = CANVAS_H * scale;
+        const offsetX = rect.left + (rect.width - renderW) / 2;
+        const offsetY = rect.top + (rect.height - renderH) / 2;
+        return {
+          x: Math.max(0, Math.min(CANVAS_W, (clientX - offsetX) / scale)),
+          y: Math.max(0, Math.min(CANVAS_H, (clientY - offsetY) / scale))
+        };
+      }
+
+      function hitRect(pt, rx, ry, rw, rh) {
+        return pt.x >= rx && pt.x <= rx + rw && pt.y >= ry && pt.y <= ry + rh;
+      }
+
+      function hitCircle(pt, cx, cy, r) {
+        return Math.hypot(pt.x - cx, pt.y - cy) <= r;
+      }
+
+      // =========================================================================
+      // 3. 시나리오별 상태 초기화
+      // =========================================================================
+
+      // [1] 화재안전 (소화기)
+      const fireSim = {
+        step: 1, // 1: 안전핀 뽑기, 2: 호스 화원 조준, 3: 손잡이/버튼 눌러 분사, 4: 완료
+        pinOffset: 0,
+        pinFlying: false,
+        nozzleAimed: false,
+        nozzleTip: { x: 740, y: 690 },
+        draggingNozzle: false,
+        spraying: false,
+        fireHp: 100,
+        particles: [],
+        embers: [],
+        sweepPhase: 0,
+        spraySoundTimer: 0
+      };
+
+      function resetFire() {
+        fireSim.step = 1;
+        fireSim.pinOffset = 0;
+        fireSim.pinFlying = false;
+        fireSim.nozzleAimed = false;
+        fireSim.nozzleTip = { x: 735, y: 710 };
+        fireSim.draggingNozzle = false;
+        fireSim.spraying = false;
+        fireSim.fireHp = 100;
+        fireSim.particles = [];
+        fireSim.embers = [];
+        fireSim.sweepPhase = 0;
+      }
+
+      // [2] 지진안전
+      const eqSim = {
+        step: 1, // 1: 탁자 아래 숨기, 2: 머리 보호 누르기, 3: 비상구 이동 + 낙하물, 4: 완료
+        underTable: false,
+        tableHoldProgress: 0,
+        holdingTable: false,
+        headProtected: false,
+        charX: 520,
+        exitX: 1580,
+        fallingItems: [],
+        droppedTriggered: false,
+        dustPuffs: [],
+        shakeAmp: 10
+      };
+
+      function resetEarthquake() {
+        eqSim.step = 1;
+        eqSim.underTable = false;
+        eqSim.tableHoldProgress = 0;
+        eqSim.holdingTable = false;
+        eqSim.headProtected = false;
+        eqSim.charX = 520;
+        eqSim.fallingItems = [];
+        eqSim.droppedTriggered = false;
+        eqSim.dustPuffs = [];
+        eqSim.shakeAmp = 10;
+      }
+
+      // [3] 재난안전 (연기·장애물 저자세 대피)
+      const disSim = {
+        stage: 0, // 2단계 퀴즈 액션
+        crouchProgress: 0, // 0: 서있음 -> 1: 자세 낮춤
+        obstacleLift: 0,   // 0: 장애물 내려옴 -> 1: 위로 밀려올라감
+        charX: 360,
+        transitioning: false,
+        done: false,
+        questions: [
+          {
+            situation: '1단계: 복도에 유독 연기가 가득 차오르고 있습니다!',
+            prompt: '연기를 피해 안전하게 대피하는 올바른 자세는?',
+            options: [
+              { text: '① 자세를 최대한 낮추고 젖은 수건으로 코·입을 막고 이동한다', correct: true },
+              { text: '② 허리를 펴고 빠르게 뛰어서 연기를 뚫고 지나간다', correct: false },
+              { text: '③ 엘리베이터를 타고 1층으로 즉시 내려간다', correct: false }
+            ]
+          },
+          {
+            situation: '2단계: 앞쪽 천장 구조물과 연기층이 낮게 내려앉았습니다!',
+            prompt: '장애물 아래 안전한 공간으로 통과하려면 어떻게 해야 할까요?',
+            options: [
+              { text: '① 장애물 위로 점프해서 뛰어넘는다', correct: false },
+              { text: '② 무릎을 굽혀 상체를 낮춘 저자세로 벽을 짚으며 통과한다', correct: true },
+              { text: '③ 그 자리에 서서 연기가 걷힐 때까지 기다린다', correct: false }
+            ]
+          }
+        ]
+      };
+
+      function resetDisaster() {
+        disSim.stage = 0;
+        disSim.crouchProgress = 0;
+        disSim.obstacleLift = 0;
+        disSim.charX = 360;
+        disSim.transitioning = false;
+        disSim.done = false;
+      }
+
+      // [4] 심폐소생술 (CPR & AED)
+      const cprSim = {
+        step: 1, // 1: 어깨 두드려 의식확인, 2: 119 신고 & AED 요청, 3: 가슴 압박 15회, 4: AED 패드 & 쇼크, 5: 완료
+        shoulderTaps: 0,
+        tapWave: 0,
+        called119: false,
+        requestedAed: false,
+        compressions: 0,
+        targetCompressions: 15,
+        chestDepth: 0,
+        rhythmPhase: 0,
+        pad1Attached: false,
+        pad2Attached: false,
+        shockReady: false,
+        shockFlash: 0,
+        recovered: false
+      };
+
+      function resetCpr() {
+        cprSim.step = 1;
+        cprSim.shoulderTaps = 0;
+        cprSim.tapWave = 0;
+        cprSim.called119 = false;
+        cprSim.requestedAed = false;
+        cprSim.compressions = 0;
+        cprSim.chestDepth = 0;
+        cprSim.rhythmPhase = 0;
+        cprSim.pad1Attached = false;
+        cprSim.pad2Attached = false;
+        cprSim.shockReady = false;
+        cprSim.shockFlash = 0;
+        cprSim.recovered = false;
+      }
+
+      // [5] 하임리히법
+      const heimSim = {
+        step: 1, // 1: 상태 확인(기침/질식 확인), 2: 후상방 복부 밀어올리기 5회, 3: 이물질 배출 완료
+        thrusts: 0,
+        targetThrusts: 5,
+        thrustAnim: 0, // 0..1 압박 반동
+        expelledObject: null
+      };
+
+      function resetHeimlich() {
+        heimSim.step = 1;
+        heimSim.thrusts = 0;
+        heimSim.thrustAnim = 0;
+        heimSim.expelledObject = null;
+      }
+
+      function enterScenario(name) {
+        state.screen = name;
+        state.pointerDown = false;
+        if (name === 'FIRE') resetFire();
+        if (name === 'EARTHQUAKE') resetEarthquake();
+        if (name === 'DISASTER') resetDisaster();
+        if (name === 'CPR') resetCpr();
+        if (name === 'HEIMLICH') resetHeimlich();
+      }
+
+      // =========================================================================
+      // 4. 그리기 유틸리티
+      // =========================================================================
+      function roundRect(x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.lineTo(x + w - radius, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+        ctx.lineTo(x + w, y + h - radius);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+        ctx.lineTo(x + radius, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+        ctx.lineTo(x, y + radius);
+        ctx.quadraticCurveTo(x, y, x + radius, y);
+        ctx.closePath();
+      }
+
+      function drawButton(x, y, w, h, label, opts = {}) {
+        const {
+          bg = '#2563eb',
+          border = '#93c5fd',
+          textColor = '#ffffff',
+          fontSize = 30,
+          radius = 22,
+          pulse = false,
+          glowColor = '#facc15',
+          disabled = false,
+          subLabel = ''
+        } = opts;
+
+        const t = performance.now() / 1000;
+        const scale = pulse && !disabled ? 1 + Math.sin(t * 7) * 0.045 : 1;
+        const blinkAlpha = pulse && !disabled ? 0.55 + 0.45 * Math.sin(t * 8) : 0;
+
+        ctx.save();
+        ctx.translate(x + w / 2, y + h / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-(x + w / 2), -(y + h / 2));
+
+        if (pulse && !disabled) {
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = 24 + 14 * Math.sin(t * 8);
+        } else {
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = 12;
+          ctx.shadowOffsetY = 5;
+        }
+
+        roundRect(x, y, w, h, radius);
+        ctx.fillStyle = disabled ? '#475569' : bg;
+        ctx.fill();
+
+        if (pulse && !disabled) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${blinkAlpha * 0.22})`;
+          ctx.fill();
+        }
+
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.lineWidth = pulse && !disabled ? 5 : 3;
+        ctx.strokeStyle = disabled ? '#64748b' : (pulse ? glowColor : border);
+        ctx.stroke();
+
+        ctx.fillStyle = disabled ? '#cbd5e1' : textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `900 ${fontSize}px 'Malgun Gothic', sans-serif`;
+        if (subLabel) {
+          ctx.fillText(label, x + w / 2, y + h / 2 - 14);
+          ctx.font = `700 ${Math.round(fontSize * 0.65)}px 'Malgun Gothic', sans-serif`;
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(subLabel, x + w / 2, y + h / 2 + 18);
+        } else {
+          ctx.fillText(label, x + w / 2, y + h / 2);
+        }
+        ctx.restore();
+      }
+
+      // 강조 화살표 아이콘 (심폐소생술 어깨·가슴 지시 등)
+      function drawGuideArrow(x, y, dir = 'down', label = '', color = '#facc15') {
+        const t = performance.now() / 1000;
+        const bounce = Math.sin(t * 7) * 12;
+        ctx.save();
+        let ox = 0, oy = 0, rot = 0;
+        if (dir === 'down') { oy = bounce; rot = 0; }
+        else if (dir === 'up') { oy = -bounce; rot = Math.PI; }
+        else if (dir === 'left') { ox = -bounce; rot = Math.PI / 2; }
+        else if (dir === 'right') { ox = bounce; rot = -Math.PI / 2; }
+
+        if (label) {
+          ctx.font = '900 26px "Malgun Gothic", sans-serif';
+          const tw = ctx.measureText(label).width + 34;
+          const bx = x + ox - tw / 2;
+          const by = y + oy - 86;
+          roundRect(bx, by, tw, 44, 22);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = color;
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x + ox, by + 22);
+        }
+
+        ctx.translate(x + ox, y + oy);
+        ctx.rotate(rot);
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 10;
+
+        // 화살표 도형 (아래를 기본 방향으로 그림)
+        ctx.beginPath();
+        ctx.moveTo(-14, -34);
+        ctx.lineTo(14, -34);
+        ctx.lineTo(14, -4);
+        ctx.lineTo(30, -4);
+        ctx.lineTo(0, 28);
+        ctx.lineTo(-30, -4);
+        ctx.lineTo(-14, -4);
+        ctx.closePath();
+
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 공통 상단 HUD 바
+      function drawTopHud(title, stepBadge, guideText) {
+        // 상단 바 배경
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(0, 0, CANVAS_W, 118);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, 116, CANVAS_W, 3);
+
+        // 홈(메뉴) 버튼
+        drawButton(32, 22, 185, 72, '◀ 메뉴로', {
+          bg: '#334155',
+          border: '#64748b',
+          fontSize: 26,
+          radius: 18
+        });
+
+        // 시나리오 제목 배지
+        roundRect(240, 22, 310, 72, 18);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#475569';
+        ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '900 30px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(title, 395, 58);
+
+        // 단계 안내 배너
+        roundRect(572, 22, 1020, 72, 18);
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.55)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#60a5fa';
+        ctx.stroke();
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = '900 24px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(stepBadge, 598, 58);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 26px "Malgun Gothic", sans-serif';
+        ctx.fillText(guideText, 760, 58);
+
+        // 사운드 토글 & 대기화면 버튼
+        drawButton(1612, 22, 118, 72, soundEnabled ? '🔊 ON' : '🔇 OFF', {
+          bg: soundEnabled ? '#0f766e' : '#475569',
+          border: '#5eead4',
+          fontSize: 22,
+          radius: 18
+        });
+        drawButton(1744, 22, 146, 72, '대기화면', {
+          bg: '#7f1d1d',
+          border: '#f87171',
+          fontSize: 22,
+          radius: 18
+        });
+      }
+
+      // =========================================================================
+      // 5. 메인 메뉴 화면
+      // =========================================================================
+      const MENU_CARDS = [
+        { id: 'FIRE', icon: '🧯', title: '화재안전', sub: '소화기 안전핀·조준·분사', color: '#ef4444', dark: '#7f1d1d' },
+        { id: 'EARTHQUAKE', icon: '🏚️', title: '지진안전', sub: '탁자 대피·머리보호 이동', color: '#f59e0b', dark: '#78350f' },
+        { id: 'DISASTER', icon: '🏃', title: '재난안전', sub: '유독연기·장애물 저자세 대피', color: '#10b981', dark: '#064e3b' },
+        { id: 'CPR', icon: '🫀', title: '심폐소생술', sub: '의식확인·119·가슴압박·AED', color: '#3b82f6', dark: '#1e3a8a' },
+        { id: 'HEIMLICH', icon: '🫁', title: '하임리히법', sub: '기도폐쇄 복부 밀어올리기', color: '#8b5cf6', dark: '#4c1d95' }
+      ];
+
+      function drawMenu() {
+        const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+        // 상단 헤더
+        roundRect(60, 42, 300, 56, 28);
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 26px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('119 소방안전체험관', 210, 70);
+
+        drawButton(1612, 36, 118, 66, soundEnabled ? '🔊 ON' : '🔇 OFF', {
+          bg: soundEnabled ? '#0f766e' : '#475569',
+          border: '#5eead4',
+          fontSize: 22,
+          radius: 16
+        });
+        drawButton(1744, 36, 136, 66, '대기화면', {
+          bg: '#334155',
+          border: '#94a3b8',
+          fontSize: 22,
+          radius: 16
+        });
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 58px "Malgun Gothic", sans-serif';
+        ctx.fillText('체험할 안전교육 프로그램을 터치하세요', CANVAS_W / 2, 165);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 28px "Malgun Gothic", sans-serif';
+        ctx.fillText('각 체험을 완료하면 완료 배지가 표시됩니다', CANVAS_W / 2, 224);
+
+        // 5개 카드 (상단 3개, 하단 2개 중앙 정렬)
+        const cardW = 530;
+        const cardH = 335;
+        const positions = [
+          { x: 110, y: 290 },
+          { x: 695, y: 290 },
+          { x: 1280, y: 290 },
+          { x: 402, y: 665 },
+          { x: 988, y: 665 }
+        ];
+
+        MENU_CARDS.forEach((c, idx) => {
+          const p = positions[idx];
+          c._rect = { x: p.x, y: p.y, w: cardW, h: cardH };
+
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.45)';
+          ctx.shadowBlur = 18;
+          ctx.shadowOffsetY = 8;
+
+          const cg = ctx.createLinearGradient(p.x, p.y, p.x, p.y + cardH);
+          cg.addColorStop(0, '#1e293b');
+          cg.addColorStop(1, c.dark);
+          roundRect(p.x, p.y, cardW, cardH, 28);
+          ctx.fillStyle = cg;
+          ctx.fill();
+
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = c.color;
+          ctx.stroke();
+
+          // 아이콘 원
+          ctx.beginPath();
+          ctx.arc(p.x + 115, p.y + 135, 68, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          ctx.fill();
+
+          ctx.font = '74px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(c.icon, p.x + 115, p.y + 138);
+
+          // 제목 & 설명
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 42px "Malgun Gothic", sans-serif';
+          ctx.fillText(c.title, p.x + 210, p.y + 112);
+
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '700 24px "Malgun Gothic", sans-serif';
+          ctx.fillText(c.sub, p.x + 210, p.y + 162);
+
+          // 하단 시작 바
+          roundRect(p.x + 28, p.y + 245, cardW - 56, 62, 16);
+          ctx.fillStyle = c.color;
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 26px "Malgun Gothic", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('터치하여 체험 시작 ▶', p.x + cardW / 2, p.y + 276);
+
+          // 완료 배지
+          if (state.completed[c.id]) {
+            roundRect(p.x + cardW - 150, p.y + 20, 128, 42, 21);
+            ctx.fillStyle = '#22c55e';
+            ctx.fill();
+            ctx.fillStyle = '#052e16';
+            ctx.font = '900 20px "Malgun Gothic", sans-serif';
+            ctx.fillText('✓ 체험완료', p.x + cardW - 86, p.y + 41);
+          }
+
+          ctx.restore();
+        });
+      }
+
+      // =========================================================================
+      // 6. 시나리오 1: 화재안전 (수정 1, 2, 3 + 손잡이 압착·화원 조준 반영)
+      // =========================================================================
+      function updateAndDrawFire(dt) {
+        // 배경 (실내 복도/사무실 화재 현장)
+        const bg = ctx.createLinearGradient(0, 118, 0, CANVAS_H);
+        bg.addColorStop(0, '#1e293b');
+        bg.addColorStop(0.68, '#334155');
+        bg.addColorStop(0.681, '#475569');
+        bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 118, CANVAS_W, CANVAS_H - 118);
+
+        // 벽면 디테일 & 비상구 표지
+        roundRect(1420, 175, 220, 74, 12);
+        ctx.fillStyle = '#15803d';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#86efac';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 32px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('비상구 EXIT', 1530, 212);
+
+        // 화염 빛 반사 (바닥)
+        if (fireSim.fireHp > 0) {
+          const glowR = 340 * (fireSim.fireHp / 100);
+          const fg = ctx.createRadialGradient(1390, 860, 20, 1390, 860, Math.max(40, glowR));
+          fg.addColorStop(0, 'rgba(249, 115, 22, 0.45)');
+          fg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+          ctx.fillStyle = fg;
+          ctx.fillRect(900, 620, 950, 420);
+        }
+
+        // [수정 1] 사람 캐릭터만 정적으로 깔끔하게 유지 (애니메이션/들고있는 소화기 제거)
+        drawStaticAlertPerson(230, 560);
+
+        // [수정 2] 전체 크기를 크게 키운 화염 (우측 화원)
+        const fireBaseX = 1390;
+        const fireBaseY = 875;
+        drawLargeFire(fireBaseX, fireBaseY, fireSim.fireHp / 100, dt);
+
+        // 화원(불꽃 아랫부분) 조준 타겟 표시 (2단계 이상)
+        if (fireSim.step >= 2 && fireSim.fireHp > 0) {
+          const pulse = 1 + Math.sin(performance.now() / 160) * 0.1;
+          ctx.save();
+          ctx.translate(fireBaseX, fireBaseY - 35);
+          ctx.scale(pulse, pulse);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 135, 38, 0, 0, Math.PI * 2);
+          ctx.strokeStyle = fireSim.nozzleAimed ? '#22c55e' : '#facc15';
+          ctx.lineWidth = 5;
+          ctx.setLineDash([14, 10]);
+          ctx.stroke();
+          ctx.restore();
+
+          if (!fireSim.nozzleAimed) {
+            drawGuideArrow(fireBaseX, fireBaseY - 120, 'down', '불의 아랫부분(화원) 터치!', '#facc15');
+          }
+        }
+
+        // 중앙 소화기 일러스트 (고해상도 대형)
+        const extX = 640;
+        const extY = 530;
+        drawFireExtinguisher(extX, extY);
+
+        // 분사 처리 (3단계에서 손잡이 또는 인접 버튼 누르고 있을 때)
+        if (fireSim.step === 3 && fireSim.spraying && fireSim.fireHp > 0) {
+          fireSim.sweepPhase += dt * 6;
+          fireSim.spraySoundTimer -= dt;
+          if (fireSim.spraySoundTimer <= 0) {
+            SFX.spray();
+            fireSim.spraySoundTimer = 0.16;
+          }
+
+          const targetX = fireBaseX + Math.sin(fireSim.sweepPhase) * 110;
+          const targetY = fireBaseY - 35;
+
+          // 소화 분말 입자 생성
+          for (let i = 0; i < 6; i++) {
+            const prog = Math.random();
+            const px = fireSim.nozzleTip.x + (targetX - fireSim.nozzleTip.x) * prog + (Math.random() - 0.5) * (20 + prog * 95);
+            const py = fireSim.nozzleTip.y + (targetY - fireSim.nozzleTip.y) * prog + (Math.random() - 0.5) * (18 + prog * 70);
+            fireSim.particles.push({
+              x: px,
+              y: py,
+              vx: (Math.random() - 0.3) * 140,
+              vy: (Math.random() - 0.6) * 90,
+              r: 12 + prog * 28,
+              alpha: 0.85
+            });
+          }
+
+          fireSim.fireHp = Math.max(0, fireSim.fireHp - dt * 34);
+          if (fireSim.fireHp <= 0) {
+            fireSim.spraying = false;
+            fireSim.step = 4;
+            state.completed.FIRE = true;
+            SFX.success();
+          }
+        }
+
+        // 소화 분말 파티클 업데이트 및 렌더링
+        for (let i = fireSim.particles.length - 1; i >= 0; i--) {
+          const p = fireSim.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.r += 24 * dt;
+          p.alpha -= 1.8 * dt;
+          if (p.alpha <= 0) {
+            fireSim.particles.splice(i, 1);
+            continue;
+          }
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(241, 245, 249, ${p.alpha})`;
+          ctx.fill();
+        }
+
+        // 단계별 UI 가이드
+        let stepBadge = '1단계 / 3단계';
+        let guideText = '소화기 상단의 노란색 안전핀을 터치해 뽑으세요!';
+        if (fireSim.step === 2) {
+          stepBadge = '2단계 / 3단계';
+          guideText = '호스를 불의 아랫부분(화원) 방향으로 터치해 조준하세요!';
+        } else if (fireSim.step === 3) {
+          stepBadge = '3단계 / 3단계';
+          guideText = '소화기 손잡이 또는 바로 옆 [꾹 눌러 분사] 버튼을 길게 누르세요!';
+        } else if (fireSim.step === 4) {
+          stepBadge = '체험 완료!';
+          guideText = '화재를 완벽하게 초기 진압했습니다!';
+        }
+        drawTopHud('🧯 화재안전 체험', stepBadge, guideText);
+
+        // 화염 진압 게이지 (우측 상단)
+        roundRect(1490, 285, 360, 62, 16);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#64748b';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 22px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('화염 세기', 1512, 316);
+        roundRect(1625, 301, 200, 30, 10);
+        ctx.fillStyle = '#334155';
+        ctx.fill();
+        if (fireSim.fireHp > 0) {
+          roundRect(1625, 301, 200 * (fireSim.fireHp / 100), 30, 10);
+          ctx.fillStyle = fireSim.fireHp > 40 ? '#ef4444' : '#f59e0b';
+          ctx.fill();
+        }
+
+        // 단계별 인터랙션 표시
+        if (fireSim.step === 1) {
+          drawGuideArrow(extX + 68, extY - 95, 'down', '안전핀 터치!', '#facc15');
+        } else if (fireSim.step === 3) {
+          // [수정 3] 분사 버튼을 소화기 손잡이 바로 근처(우측 상단)로 밀착 배치!
+          drawButton(735, 395, 250, 88, '🔥 꾹 눌러 분사', {
+            bg: fireSim.spraying ? '#16a34a' : '#dc2626',
+            border: '#fef08a',
+            fontSize: 28,
+            radius: 22,
+            pulse: !fireSim.spraying,
+            subLabel: '손잡이를 직접 눌러도 분사!'
+          });
+          drawGuideArrow(640, 345, 'down', '손잡이 또는 버튼 홀드!', '#38bdf8');
+        } else if (fireSim.step === 4) {
+          drawCompleteOverlay(
+            '화재 초기 진압 성공!',
+            '안전핀을 뽑고 → 호스를 불길 아랫부분(화원)에 향한 뒤 → 손잡이를 힘껏 움켜쥐어 진압했습니다.',
+            () => resetFire()
+          );
+        }
+      }
+
+      // 정적인 대기 자세 캐릭터 (화재안전용: 부자연스러운 소화기·팔 애니메이션 제거)
+      function drawStaticAlertPerson(cx, baseY) {
+        ctx.save();
+        // 바닥 그림자
+        ctx.beginPath();
+        ctx.ellipse(cx, baseY + 320, 68, 18, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fill();
+
+        // 다리 (바지)
+        roundRect(cx - 36, baseY + 165, 30, 145, 12);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        roundRect(cx + 6, baseY + 165, 30, 145, 12);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+
+        // 신발
+        roundRect(cx - 40, baseY + 298, 42, 22, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        roundRect(cx + 4, baseY + 298, 42, 22, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        // 상체 (안전 조끼/재킷)
+        roundRect(cx - 50, baseY + 42, 100, 132, 24);
+        ctx.fillStyle = '#2563eb';
+        ctx.fill();
+        // 형광 반사띠
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(cx - 48, baseY + 115, 96, 14);
+
+        // 차분하게 내린 양팔 (정적)
+        roundRect(cx - 68, baseY + 50, 22, 110, 11);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fill();
+        roundRect(cx + 46, baseY + 50, 22, 110, 11);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fill();
+
+        // 손
+        ctx.beginPath();
+        ctx.arc(cx - 57, baseY + 164, 12, 0, Math.PI * 2);
+        ctx.arc(cx + 57, baseY + 164, 12, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+
+        // 목 & 머리 (우측 불꽃 방향을 주시)
+        roundRect(cx - 14, baseY + 22, 28, 26, 8);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, baseY - 14, 44, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+
+        // 머리카락
+        ctx.beginPath();
+        ctx.arc(cx - 4, baseY - 22, 45, Math.PI * 0.95, Math.PI * 2.08);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+
+        // 표정 (우측을 보는 긴장된 눈/입)
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(cx + 10, baseY - 16, 4.5, 0, Math.PI * 2);
+        ctx.arc(cx + 28, baseY - 16, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx + 18, baseY + 4, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#be123c';
+        ctx.fill();
+
+        // 안전모(헬멧)
+        ctx.beginPath();
+        ctx.arc(cx, baseY - 26, 47, Math.PI, Math.PI * 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fill();
+        roundRect(cx - 52, baseY - 30, 108, 12, 6);
+        ctx.fillStyle = '#eab308';
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // 대형 소화기 그리기
+      function drawFireExtinguisher(cx, cy) {
+        ctx.save();
+        // 그림자
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 345, 95, 22, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fill();
+
+        // 소화기 몸통 (붉은 실린더)
+        const bodyGrad = ctx.createLinearGradient(cx - 82, cy, cx + 82, cy);
+        bodyGrad.addColorStop(0, '#991b1b');
+        bodyGrad.addColorStop(0.32, '#ef4444');
+        bodyGrad.addColorStop(0.7, '#dc2626');
+        bodyGrad.addColorStop(1, '#7f1d1d');
+        roundRect(cx - 82, cy - 30, 164, 365, 58);
+        ctx.fillStyle = bodyGrad;
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#450a0a';
+        ctx.stroke();
+
+        // 라벨 스티커
+        roundRect(cx - 60, cy + 55, 120, 175, 14);
+        ctx.fillStyle = '#fefce8';
+        ctx.fill();
+        ctx.fillStyle = '#dc2626';
+        ctx.font = '900 26px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('소화기', cx, cy + 95);
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '800 17px "Malgun Gothic", sans-serif';
+        ctx.fillText('A·B·C 분말', cx, cy + 128);
+        ctx.fillText('① 안전핀 뽑기', cx, cy + 160);
+        ctx.fillText('② 불길 조준', cx, cy + 186);
+        ctx.fillText('③ 손잡이 압착', cx, cy + 212);
+
+        // 밸브 목 & 압력계
+        roundRect(cx - 28, cy - 82, 56, 56, 10);
+        ctx.fillStyle = '#334155';
+        ctx.fill();
+
+        // 압력계 게이지
+        ctx.beginPath();
+        ctx.arc(cx, cy - 52, 18, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 52);
+        ctx.lineTo(cx + 8, cy - 62);
+        ctx.strokeStyle = '#16a34a';
+        ctx.stroke();
+
+        // 하단 고정 손잡이
+        ctx.beginPath();
+        ctx.moveTo(cx - 22, cy - 80);
+        ctx.lineTo(cx - 105, cy - 72);
+        ctx.lineTo(cx - 105, cy - 54);
+        ctx.lineTo(cx - 22, cy - 62);
+        ctx.closePath();
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+
+        // 상단 압착 레버 (분사 중이면 아래로 눌림!)
+        const squeezeAngle = fireSim.spraying ? 0.24 : 0;
+        ctx.save();
+        ctx.translate(cx - 22, cy - 84);
+        ctx.rotate(-squeezeAngle);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-92, -32);
+        ctx.lineTo(-86, -12);
+        ctx.lineTo(0, 14);
+        ctx.closePath();
+        ctx.fillStyle = fireSim.step === 3 ? '#facc15' : '#475569';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+        ctx.restore();
+
+        // 노란색 안전핀 (1단계에서 뽑혀 날아감)
+        if (fireSim.step === 1 || fireSim.pinFlying) {
+          if (fireSim.pinFlying) {
+            fireSim.pinOffset += 18;
+            if (fireSim.pinOffset > 220) {
+              fireSim.pinFlying = false;
+              fireSim.step = 2;
+            }
+          }
+          const px = cx + 22 + fireSim.pinOffset;
+          const py = cy - 76 - fireSim.pinOffset * 0.35;
+          ctx.save();
+          // 핀 몸체
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(px - 24, py - 4, 42, 8);
+          // 핀 고리
+          ctx.beginPath();
+          ctx.arc(px + 28, py, 22, 0, Math.PI * 2);
+          ctx.lineWidth = 7;
+          ctx.strokeStyle = '#facc15';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 호스 & 노즐 (2단계에서 화원 방향으로 회전/조준)
+        const targetTip = fireSim.nozzleAimed
+          ? { x: 870, y: 740 }
+          : { x: 745, y: 710 };
+        fireSim.nozzleTip.x += (targetTip.x - fireSim.nozzleTip.x) * 0.2;
+        fireSim.nozzleTip.y += (targetTip.y - fireSim.nozzleTip.y) * 0.2;
+
+        ctx.beginPath();
+        ctx.moveTo(cx + 26, cy - 66);
+        ctx.bezierCurveTo(cx + 125, cy - 55, cx + 110, cy + 160, fireSim.nozzleTip.x, fireSim.nozzleTip.y);
+        ctx.lineWidth = 20;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+
+        // 노즐 끝부분
+        ctx.save();
+        ctx.translate(fireSim.nozzleTip.x, fireSim.nozzleTip.y);
+        const angle = fireSim.nozzleAimed ? 0.18 : 1.1;
+        ctx.rotate(angle);
+        roundRect(-10, -14, 52, 28, 8);
+        ctx.fillStyle = '#334155';
+        ctx.fill();
+        ctx.restore();
+
+        // 2단계 이상일 때 조준 점선 가이드
+        if (fireSim.step >= 2 && fireSim.fireHp > 0) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(fireSim.nozzleTip.x + 36, fireSim.nozzleTip.y + 6);
+          ctx.lineTo(1390, 840);
+          ctx.strokeStyle = fireSim.nozzleAimed ? 'rgba(34, 197, 94, 0.75)' : 'rgba(250, 204, 21, 0.65)';
+          ctx.lineWidth = 5;
+          ctx.setLineDash([16, 14]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // [수정 2] 전체 크기를 대폭 키운 다층 불꽃 렌더링
+      function drawLargeFire(bx, by, scaleRatio, dt) {
+        if (scaleRatio <= 0.01) {
+          // 진압 후 잔여 흰 연기
+          ctx.save();
+          const t = performance.now() / 1000;
+          for (let i = 0; i < 4; i++) {
+            const sy = by - 40 - ((t * 55 + i * 45) % 180);
+            const sx = bx + Math.sin(t * 2 + i) * 35;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 28 + i * 8, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.25)';
+            ctx.fill();
+          }
+          ctx.restore();
+          return;
+        }
+
+        const t = performance.now() / 1000;
+        const s = 0.35 + scaleRatio * 0.95; // 기존 대비 훨씬 큰 스케일
+
+        // 불티(불꽃 입자) 생성 및 이동
+        if (Math.random() < 0.45 * scaleRatio) {
+          fireSim.embers.push({
+            x: bx + (Math.random() - 0.5) * 260 * s,
+            y: by - 120 * s,
+            vx: (Math.random() - 0.5) * 70,
+            vy: -130 - Math.random() * 140,
+            r: 4 + Math.random() * 6,
+            life: 1
+          });
+        }
+        for (let i = fireSim.embers.length - 1; i >= 0; i--) {
+          const e = fireSim.embers[i];
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
+          e.life -= dt * 0.85;
+          if (e.life <= 0) {
+            fireSim.embers.splice(i, 1);
+            continue;
+          }
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(253, 224, 71, ${e.life})`;
+          ctx.fill();
+        }
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.scale(s, s);
+
+        // 바닥 숯/화원 더미
+        roundRect(-185, -24, 370, 34, 17);
+        ctx.fillStyle = '#451a03';
+        ctx.fill();
+
+        // 3개의 거대한 불꽃 기둥 (좌·중·우)
+        const tongues = [
+          { ox: -115, w: 135, h: 360, phase: 0 },
+          { ox: 115, w: 135, h: 350, phase: 2.1 },
+          { ox: 0, w: 185, h: 460, phase: 1.0 }
+        ];
+
+        tongues.forEach((tg) => {
+          const sway = Math.sin(t * 7 + tg.phase) * 24;
+          const stretch = 1 + Math.cos(t * 9 + tg.phase) * 0.08;
+          const H = tg.h * stretch;
+          const W = tg.w;
+
+          // 외곽 적색 화염
+          ctx.beginPath();
+          ctx.moveTo(tg.ox - W, 0);
+          ctx.bezierCurveTo(tg.ox - W * 1.15, -H * 0.45, tg.ox - W * 0.35 + sway, -H * 0.8, tg.ox + sway, -H);
+          ctx.bezierCurveTo(tg.ox + W * 0.35 + sway, -H * 0.8, tg.ox + W * 1.15, -H * 0.45, tg.ox + W, 0);
+          ctx.closePath();
+          ctx.fillStyle = '#ef4444';
+          ctx.fill();
+
+          // 중간 주황 화염
+          ctx.beginPath();
+          ctx.moveTo(tg.ox - W * 0.72, 0);
+          ctx.bezierCurveTo(tg.ox - W * 0.8, -H * 0.4, tg.ox - W * 0.25 + sway * 0.8, -H * 0.65, tg.ox + sway * 0.8, -H * 0.78);
+          ctx.bezierCurveTo(tg.ox + W * 0.25 + sway * 0.8, -H * 0.65, tg.ox + W * 0.8, -H * 0.4, tg.ox + W * 0.72, 0);
+          ctx.closePath();
+          ctx.fillStyle = '#f97316';
+          ctx.fill();
+
+          // 내부 황색 코어
+          ctx.beginPath();
+          ctx.moveTo(tg.ox - W * 0.42, 0);
+          ctx.bezierCurveTo(tg.ox - W * 0.45, -H * 0.3, tg.ox - W * 0.15 + sway * 0.5, -H * 0.48, tg.ox + sway * 0.5, -H * 0.55);
+          ctx.bezierCurveTo(tg.ox + W * 0.15 + sway * 0.5, -H * 0.48, tg.ox + W * 0.45, -H * 0.3, tg.ox + W * 0.42, 0);
+          ctx.closePath();
+          ctx.fillStyle = '#fef08a';
+          ctx.fill();
+        });
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 7. 시나리오 2: 지진안전 (수정 4: 비상구 이동 중간 타이밍 빈 박스·책 낙하 + 바운스)
+      // =========================================================================
+      function updateAndDrawEarthquake(dt) {
+        const t = performance.now() / 1000;
+        const amp = eqSim.step === 1 ? 11 : (eqSim.step === 3 ? 4.5 : 1.5);
+        const sx = Math.sin(t * 42) * amp;
+        const sy = Math.cos(t * 37) * amp * 0.7;
+
+        ctx.save();
+        ctx.translate(sx, sy);
+
+        // 실내 교실/거실 배경
+        const bg = ctx.createLinearGradient(0, 118, 0, CANVAS_H);
+        bg.addColorStop(0, '#1e293b');
+        bg.addColorStop(0.76, '#334155');
+        bg.addColorStop(0.761, '#475569');
+        bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(-30, 118, CANVAS_W + 60, CANVAS_H);
+
+        // 천장 선반 (낙하물이 떨어지는 출처)
+        roundRect(820, 175, 420, 26, 8);
+        ctx.fillStyle = '#78350f';
+        ctx.fill();
+        // 선반 위 아직 떨어지지 않은 소품
+        if (!eqSim.droppedTriggered) {
+          // 빈 박스
+          roundRect(880, 105, 86, 70, 6);
+          ctx.fillStyle = '#d97706';
+          ctx.fill();
+          ctx.strokeStyle = '#92400e';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          // 책
+          roundRect(1040, 125, 72, 50, 6);
+          ctx.fillStyle = '#2563eb';
+          ctx.fill();
+        }
+
+        // 우측 비상구 문
+        roundRect(1560, 420, 220, 460, 14);
+        ctx.fillStyle = '#065f46';
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#34d399';
+        ctx.stroke();
+
+        roundRect(1595, 330, 150, 58, 12);
+        ctx.fillStyle = '#16a34a';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 28px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('비상구 EXIT', 1670, 359);
+
+        // 비상구 문 손잡이
+        ctx.beginPath();
+        ctx.arc(1595, 660, 14, 0, Math.PI * 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fill();
+
+        // 1단계 홀드 진행
+        if (eqSim.step === 1 && eqSim.underTable && eqSim.holdingTable) {
+          eqSim.tableHoldProgress = Math.min(1, eqSim.tableHoldProgress + dt * 0.55);
+          if (eqSim.tableHoldProgress >= 1) {
+            eqSim.step = 2;
+            SFX.beep();
+          }
+        }
+
+        // 3단계: 머리 보호 후 비상구로 이동
+        if (eqSim.step === 3) {
+          eqSim.charX += dt * 310;
+
+          // [수정 4] 비상구로 움직이는 중간 타이밍(x ≈ 860 도달 시) 천장에서 빈 박스와 책이 툭툭 떨어짐!
+          if (!eqSim.droppedTriggered && eqSim.charX >= 850) {
+            eqSim.droppedTriggered = true;
+            eqSim.fallingItems = [
+              {
+                type: 'box',
+                x: 920,
+                y: 150,
+                vy: 0,
+                vx: -35,
+                rot: -0.15,
+                vrot: -1.8,
+                floorY: 855,
+                bounces: 0,
+                soundPlayed: false
+              },
+              {
+                type: 'book',
+                x: 1140,
+                y: 120,
+                vy: -60, // 살짝 시차를 두고 떨어짐
+                vx: 42,
+                rot: 0.25,
+                vrot: 2.6,
+                floorY: 865,
+                bounces: 0,
+                soundPlayed: false
+              }
+            ];
+          }
+
+          if (eqSim.charX >= eqSim.exitX) {
+            eqSim.charX = eqSim.exitX;
+            eqSim.step = 4;
+            state.completed.EARTHQUAKE = true;
+            SFX.success();
+          }
+        }
+
+        // 낙하물 물리 업데이트 (바운스 + 바닥 먼지)
+        eqSim.fallingItems.forEach((item) => {
+          if (item.bounces < 3) {
+            item.vy += 1650 * dt;
+            item.y += item.vy * dt;
+            item.x += item.vx * dt;
+            item.rot += item.vrot * dt;
+
+            if (item.y >= item.floorY) {
+              item.y = item.floorY;
+              if (!item.soundPlayed) {
+                SFX.thud();
+                item.soundPlayed = true;
+              }
+              item.bounces += 1;
+              item.vy = -item.vy * 0.36;
+              item.vx *= 0.55;
+              item.vrot *= 0.4;
+              // 바닥 착지 먼지 파동
+              eqSim.dustPuffs.push({ x: item.x, y: item.floorY + 18, r: 10, alpha: 0.8 });
+            }
+          }
+        });
+
+        // 바닥 먼지 업데이트
+        for (let i = eqSim.dustPuffs.length - 1; i >= 0; i--) {
+          const d = eqSim.dustPuffs[i];
+          d.r += 75 * dt;
+          d.alpha -= 1.6 * dt;
+          if (d.alpha <= 0) {
+            eqSim.dustPuffs.splice(i, 1);
+            continue;
+          }
+          ctx.beginPath();
+          ctx.ellipse(d.x, d.y, d.r * 1.4, d.r * 0.45, 0, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(226, 232, 240, ${d.alpha})`;
+          ctx.fill();
+        }
+
+        // 캐릭터 그리기 (탁자 아래 웅크림 또는 머리 보호 자세로 걸어감)
+        drawEarthquakePerson(eqSim.charX, 880, eqSim.underTable && eqSim.step <= 2, eqSim.headProtected);
+
+        // 튼튼한 탁자 그리기 (좌측)
+        drawSturdyTable(430, 650);
+
+        // 낙하물 렌더링 (빈 박스 & 책)
+        eqSim.fallingItems.forEach((item) => {
+          ctx.save();
+          ctx.translate(item.x, item.y);
+          ctx.rotate(item.rot);
+          if (item.type === 'box') {
+            // 빈 골판지 박스
+            roundRect(-48, -38, 96, 76, 8);
+            ctx.fillStyle = '#d97706';
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#78350f';
+            ctx.stroke();
+            // 박스 테이프 & 열린 덮개 표현
+            ctx.fillStyle = '#fef3c7';
+            ctx.fillRect(-10, -38, 20, 76);
+            ctx.beginPath();
+            ctx.moveTo(-48, -38);
+            ctx.lineTo(-64, -52);
+            ctx.lineTo(-10, -44);
+            ctx.strokeStyle = '#92400e';
+            ctx.stroke();
+          } else {
+            // 두꺼운 책
+            roundRect(-38, -24, 76, 48, 6);
+            ctx.fillStyle = '#2563eb';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#1e3a8a';
+            ctx.stroke();
+            // 책 페이지 옆면
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(-32, -16, 64, 12);
+          }
+          ctx.restore();
+        });
+
+        ctx.restore();
+
+        // 상단 HUD
+        let stepBadge = '1단계 / 3단계';
+        let guideText = '지진 발생! 튼튼한 탁자를 터치해 아래로 숨으세요!';
+        if (eqSim.step === 1 && eqSim.underTable) {
+          guideText = '탁자 다리를 꾹 누르고 흔들림이 잦아들 때까지 버티세요!';
+        } else if (eqSim.step === 2) {
+          stepBadge = '2단계 / 3단계';
+          guideText = '흔들림이 잦아들었습니다! [머리 보호] 버튼을 눌러 머리를 감싸세요!';
+        } else if (eqSim.step === 3) {
+          stepBadge = '3단계 / 3단계';
+          guideText = '낙하물을 조심하며 머리를 보호한 채 비상구로 대피 중입니다!';
+        } else if (eqSim.step === 4) {
+          stepBadge = '체험 완료!';
+          guideText = '머리를 보호하며 안전하게 비상구로 대피했습니다!';
+        }
+        drawTopHud('🏚️ 지진안전 체험', stepBadge, guideText);
+
+        // 단계별 컨트롤
+        if (eqSim.step === 1 && !eqSim.underTable) {
+          drawGuideArrow(590, 560, 'down', '탁자 아래로 숨기!', '#facc15');
+        } else if (eqSim.step === 1 && eqSim.underTable) {
+          drawButton(435, 455, 310, 86, '🙌 탁자 다리 꾹 잡기', {
+            bg: eqSim.holdingTable ? '#16a34a' : '#ea580c',
+            border: '#fef08a',
+            fontSize: 28,
+            pulse: !eqSim.holdingTable,
+            subLabel: `안전 대피 진행률 ${Math.round(eqSim.tableHoldProgress * 100)}%`
+          });
+        } else if (eqSim.step === 2) {
+          drawButton(730, 420, 460, 108, '🛡️ 머리 보호 (방석으로 감싸기)', {
+            bg: '#2563eb',
+            border: '#facc15',
+            fontSize: 32,
+            pulse: true,
+            subLabel: '누르면 머리를 감싸고 비상구로 이동합니다'
+          });
+        } else if (eqSim.step === 4) {
+          drawCompleteOverlay(
+            '지진 안전 대피 완료!',
+            '지진 시 탁자 아래에서 몸을 보호하고, 이동할 때는 낙하물에 대비해 반드시 머리를 감싼 채 비상구로 대피해야 합니다.',
+            () => resetEarthquake()
+          );
+        }
+      }
+
+      function drawSturdyTable(x, y) {
+        ctx.save();
+        // 탁자 다리
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x + 25, y + 26, 26, 205);
+        ctx.fillRect(x + 270, y + 26, 26, 205);
+        // 상판
+        roundRect(x, y, 320, 32, 10);
+        ctx.fillStyle = '#b45309';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#451a03';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawEarthquakePerson(cx, floorY, crouched, headProtected) {
+        ctx.save();
+        const walkBob = (!crouched && eqSim.step === 3) ? Math.sin(performance.now() / 80) * 8 : 0;
+
+        if (crouched) {
+          // 탁자 아래 웅크린 자세
+          roundRect(cx - 42, floorY - 95, 84, 75, 28);
+          ctx.fillStyle = '#2563eb';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx + 22, floorY - 102, 34, 0, Math.PI * 2);
+          ctx.fillStyle = '#fed7aa';
+          ctx.fill();
+          // 머리를 감싼 팔
+          roundRect(cx - 5, floorY - 125, 52, 22, 11);
+          ctx.fillStyle = '#1d4ed8';
+          ctx.fill();
+        } else {
+          // 서서/웅크려 이동하는 자세
+          const yOff = headProtected ? 22 : 0;
+          // 다리
+          roundRect(cx - 28, floorY - 115 + yOff, 24, 115 - yOff, 10);
+          ctx.fillStyle = '#1e293b';
+          ctx.fill();
+          roundRect(cx + 6, floorY - 115 + yOff, 24, 115 - yOff, 10);
+          ctx.fillStyle = '#1e293b';
+          ctx.fill();
+
+          // 몸통
+          roundRect(cx - 42, floorY - 225 + yOff + walkBob, 84, 120, 22);
+          ctx.fillStyle = '#2563eb';
+          ctx.fill();
+
+          // 머리
+          ctx.beginPath();
+          ctx.arc(cx, floorY - 262 + yOff + walkBob, 38, 0, Math.PI * 2);
+          ctx.fillStyle = '#fed7aa';
+          ctx.fill();
+
+          if (headProtected) {
+            // 방석/가방으로 머리를 단단히 감싼 연출
+            roundRect(cx - 52, floorY - 318 + yOff + walkBob, 104, 34, 14);
+            ctx.fillStyle = '#facc15';
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#ca8a04';
+            ctx.stroke();
+
+            // 양팔이 위로 올라가 방석을 잡음
+            roundRect(cx - 54, floorY - 295 + yOff + walkBob, 20, 82, 10);
+            ctx.fillStyle = '#1d4ed8';
+            ctx.fill();
+            roundRect(cx + 34, floorY - 295 + yOff + walkBob, 20, 82, 10);
+            ctx.fillStyle = '#1d4ed8';
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 8. 시나리오 3: 재난안전 (수정 5: 정답 시 장애물 위로 밀려올라가고 캐릭터는 자세를 낮춤!)
+      // =========================================================================
+      function updateAndDrawDisaster(dt) {
+        // 배경 복도
+        const bg = ctx.createLinearGradient(0, 118, 0, CANVAS_H);
+        bg.addColorStop(0, '#0f172a');
+        bg.addColorStop(0.62, '#1e293b');
+        bg.addColorStop(0.621, '#334155');
+        bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 118, CANVAS_W, CANVAS_H);
+
+        // 우측 녹색 비상구 유도등 & 출구
+        roundRect(1640, 260, 210, 410, 14);
+        ctx.fillStyle = '#065f46';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#34d399';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 30px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('안전 구역', 1745, 320);
+
+        // [수정 5] 정답 애니메이션: 캐릭터는 자세를 낮추고, 장애물(연기·낙하 구조물)은 위로 밀려올라감!
+        if (disSim.transitioning) {
+          disSim.crouchProgress = Math.min(1, disSim.crouchProgress + dt * 2.6);
+          disSim.obstacleLift = Math.min(1, disSim.obstacleLift + dt * 2.2);
+          if (disSim.crouchProgress >= 0.8) {
+            disSim.charX += dt * 430;
+          }
+          if (disSim.charX >= 1520) {
+            disSim.transitioning = false;
+            if (disSim.stage === 0) {
+              disSim.stage = 1;
+              disSim.charX = 360;
+              disSim.crouchProgress = 0;
+              disSim.obstacleLift = 0;
+            } else {
+              disSim.done = true;
+              state.completed.DISASTER = true;
+              SFX.success();
+            }
+          }
+        }
+
+        // 상단 연기층 및 장애물 (정답 선택 시 obstacleLift에 따라 위쪽으로 밀려 올라감!)
+        const liftPx = disSim.obstacleLift * 290;
+        const smokeBottomY = 470 - liftPx;
+
+        // 짙은 연기층
+        const smokeGrad = ctx.createLinearGradient(0, 118, 0, Math.max(150, smokeBottomY));
+        smokeGrad.addColorStop(0, 'rgba(15, 23, 42, 0.96)');
+        smokeGrad.addColorStop(0.7, 'rgba(51, 65, 85, 0.88)');
+        smokeGrad.addColorStop(1, 'rgba(71, 85, 105, 0.15)');
+        ctx.fillStyle = smokeGrad;
+        ctx.fillRect(0, 118, CANVAS_W, Math.max(20, smokeBottomY - 118));
+
+        // 전방 천장 장애물 빔 (정답 시 위로 밀려 올라가며 통로 개방)
+        const obsX = 960;
+        const obsY = 230 - liftPx;
+        roundRect(obsX - 160, obsY, 320, 225, 16);
+        ctx.fillStyle = '#b45309';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#f59e0b';
+        ctx.stroke();
+
+        // 위험 사선 줄무늬
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '900 28px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠️ 연기·낙하 장애물 구역', obsX, obsY + 112);
+
+        if (disSim.transitioning && disSim.obstacleLift > 0.05) {
+          // 위로 밀려 올라가는 시각 화살표 표시
+          drawGuideArrow(obsX, obsY + 255, 'up', '저자세 대피 공간 확보!', '#22c55e');
+        }
+
+        // 캐릭터 그리기 (점프가 아닌 crouchProgress에 따라 무릎과 상체를 깊이 낮춤!)
+        drawLowPosturePerson(disSim.charX, 665, disSim.crouchProgress);
+
+        // 상단 HUD
+        const q = disSim.questions[disSim.stage];
+        drawTopHud(
+          '🏃 재난안전 체험',
+          disSim.done ? '체험 완료!' : `${disSim.stage + 1}단계 / 2단계`,
+          disSim.done ? '저자세 대피 수칙을 완벽히 익혔습니다!' : q.situation
+        );
+
+        // 하단 퀴즈 패널
+        if (!disSim.done && !disSim.transitioning) {
+          roundRect(140, 705, 1640, 340, 26);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.stroke();
+
+          ctx.fillStyle = '#facc15';
+          ctx.font = '900 32px "Malgun Gothic", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(`Q. ${q.prompt}`, 190, 756);
+
+          q.options.forEach((opt, idx) => {
+            const bx = 190;
+            const by = 795 + idx * 78;
+            const bw = 1540;
+            const bh = 64;
+            opt._rect = { x: bx, y: by, w: bw, h: bh };
+
+            roundRect(bx, by, bw, bh, 16);
+            ctx.fillStyle = '#1e293b';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#60a5fa';
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 26px "Malgun Gothic", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(opt.text, bx + 28, by + 32);
+          });
+        } else if (disSim.done) {
+          drawCompleteOverlay(
+            '재난 안전 저자세 대피 완료!',
+            '화재·재난 시 유독 연기는 위로 올라가고 깨끗한 공기는 아래에 있으므로, 자세를 낮추고 코와 입을 막은 채 이동해야 합니다.',
+            () => resetDisaster()
+          );
+        }
+      }
+
+      function drawLowPosturePerson(cx, floorY, crouch) {
+        ctx.save();
+        // crouch: 0 (서있음) -> 1 (깊이 웅크린 저자세)
+        const dropY = crouch * 115;
+        const torsoTilt = crouch * 0.42;
+        const walkBob = disSim.transitioning ? Math.sin(performance.now() / 75) * 6 : 0;
+
+        // 굽혀진 다리
+        ctx.fillStyle = '#1e293b';
+        if (crouch > 0.3) {
+          // 무릎을 굽힌 저자세 다리
+          roundRect(cx - 42, floorY - 72, 46, 26, 12);
+          ctx.fill();
+          roundRect(cx - 10, floorY - 72, 26, 72, 12);
+          ctx.fill();
+          roundRect(cx + 12, floorY - 56, 48, 24, 12);
+          ctx.fill();
+        } else {
+          roundRect(cx - 28, floorY - 135, 24, 135, 10);
+          ctx.fill();
+          roundRect(cx + 6, floorY - 135, 24, 135, 10);
+          ctx.fill();
+        }
+
+        // 상체 (앞으로 숙인 저자세)
+        ctx.save();
+        ctx.translate(cx, floorY - 135 + dropY + walkBob);
+        ctx.rotate(torsoTilt);
+        roundRect(-42, -110, 84, 115, 22);
+        ctx.fillStyle = '#10b981';
+        ctx.fill();
+
+        // 머리
+        ctx.beginPath();
+        ctx.arc(10, -148, 38, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+
+        // 한 손으로 젖은 수건을 들고 코·입을 막는 모션
+        roundRect(22, -155, 34, 24, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        roundRect(-8, -142, 40, 18, 9);
+        ctx.fillStyle = '#059669';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 9. 시나리오 4: 심폐소생술 (수정 6: 환자 디자인 개선 + 어깨·가슴 화살표 + 119/AED 깜빡임)
+      // =========================================================================
+      function updateAndDrawCpr(dt) {
+        const bg = ctx.createLinearGradient(0, 118, 0, CANVAS_H);
+        bg.addColorStop(0, '#0f172a');
+        bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 118, CANVAS_W, CANVAS_H);
+
+        // 바닥 매트 (응급처치 공간)
+        roundRect(240, 440, 1220, 490, 36);
+        ctx.fillStyle = '#1e3a5f';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.stroke();
+
+        // 복원 애니메이션
+        cprSim.chestDepth *= Math.pow(0.04, dt);
+        cprSim.tapWave = Math.max(0, cprSim.tapWave - dt * 2.5);
+        cprSim.shockFlash = Math.max(0, cprSim.shockFlash - dt * 2.2);
+        cprSim.rhythmPhase = (cprSim.rhythmPhase + dt * 1.85) % 1; // ~111 BPM 리듬
+
+        // [수정 6] 개선된 누운 환자 일러스트
+        drawDetailedPatient(830, 695, cprSim.chestDepth, cprSim.recovered);
+
+        // 어깨 두드리기 파동
+        if (cprSim.tapWave > 0) {
+          ctx.beginPath();
+          ctx.arc(695, 595, (1 - cprSim.tapWave) * 85 + 20, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(250, 204, 21, ${cprSim.tapWave})`;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+        }
+
+        // 제세동 쇼크 플래시
+        if (cprSim.shockFlash > 0) {
+          ctx.fillStyle = `rgba(254, 240, 138, ${cprSim.shockFlash * 0.45})`;
+          ctx.fillRect(0, 118, CANVAS_W, CANVAS_H);
+        }
+
+        // [수정 6] 119 신고 & AED 요청 버튼 (깜빡깜빡 점멸 효과!)
+        const needCall = cprSim.step === 2 && !cprSim.called119;
+        const needAed = cprSim.step === 2 && !cprSim.requestedAed;
+
+        drawButton(1510, 310, 350, 120, cprSim.called119 ? '✅ 119 신고 완료' : '📞 119 신고하기', {
+          bg: cprSim.called119 ? '#15803d' : '#dc2626',
+          border: '#fef08a',
+          fontSize: 32,
+          pulse: needCall,
+          glowColor: '#ef4444',
+          subLabel: cprSim.called119 ? '구급대 출동 중' : '지금 터치해서 신고!'
+        });
+
+        drawButton(1510, 465, 350, 120, cprSim.requestedAed ? '✅ AED 도착 완료' : '⚡ AED(제세동기) 요청', {
+          bg: cprSim.requestedAed ? '#15803d' : '#d97706',
+          border: '#fef08a',
+          fontSize: 30,
+          pulse: needAed,
+          glowColor: '#facc15',
+          subLabel: cprSim.requestedAed ? '패드 준비 완료' : '주변에 AED 요청하기!'
+        });
+
+        // 단계별 화살표 및 전용 UI
+        let stepBadge = '1단계 / 4단계';
+        let guideText = '환자의 양쪽 어깨를 가볍게 두드리며 의식을 확인하세요!';
+
+        if (cprSim.step === 1) {
+          // [수정 6] 어깨를 정확히 가리키는 강조 화살표 아이콘
+          drawGuideArrow(695, 515, 'down', `어깨 두드리기 (${cprSim.shoulderTaps}/3)`, '#facc15');
+        } else if (cprSim.step === 2) {
+          stepBadge = '2단계 / 4단계';
+          guideText = '반응이 없습니다! 깜빡이는 [119 신고]와 [AED 요청] 버튼을 모두 누르세요!';
+          if (needCall) drawGuideArrow(1465, 370, 'right', '119 터치!', '#ef4444');
+          if (needAed) drawGuideArrow(1465, 525, 'right', 'AED 터치!', '#facc15');
+        } else if (cprSim.step === 3) {
+          stepBadge = '3단계 / 4단계';
+          guideText = '가슴 중앙(흉골)을 강하고 빠르게 15회 압박하세요!';
+          // [수정 6] 가슴 압박 지점을 정확히 가리키는 강조 화살표 아이콘
+          drawGuideArrow(835, 575, 'down', `가슴 압박 (${cprSim.compressions}/${cprSim.targetCompressions})`, '#38bdf8');
+
+          // 분당 100~120회 압박 리듬 바
+          roundRect(530, 210, 620, 74, 18);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '800 22px "Malgun Gothic", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('압박 속도 (100~120회/분)', 555, 247);
+
+          const barX = 835, barW = 285;
+          roundRect(barX, 232, barW, 30, 15);
+          ctx.fillStyle = '#334155';
+          ctx.fill();
+          const markerX = barX + ((Math.sin(cprSim.rhythmPhase * Math.PI * 2) + 1) / 2) * (barW - 36);
+          roundRect(markerX, 230, 36, 34, 17);
+          ctx.fillStyle = '#22c55e';
+          ctx.fill();
+        } else if (cprSim.step === 4) {
+          stepBadge = '4단계 / 4단계';
+          guideText = !cprSim.shockReady
+            ? '환자 가슴의 표시된 2곳에 AED 패드를 각각 터치해 부착하세요!'
+            : '모두 물러나세요! 깜빡이는 [제세동 쇼크] 버튼을 누르세요!';
+
+          // 패드 부착 가이드
+          if (!cprSim.pad1Attached) {
+            drawGuideArrow(765, 560, 'down', '패드① 부착', '#facc15');
+          }
+          if (!cprSim.pad2Attached) {
+            drawGuideArrow(915, 650, 'down', '패드② 부착', '#facc15');
+          }
+          if (cprSim.shockReady) {
+            drawButton(1510, 635, 350, 140, '⚡ 제세동 쇼크 실행', {
+              bg: '#dc2626',
+              border: '#fef08a',
+              fontSize: 32,
+              pulse: true,
+              glowColor: '#facc15',
+              subLabel: '환자에게서 떨어져 터치!'
+            });
+          }
+        } else if (cprSim.step === 5) {
+          stepBadge = '체험 완료!';
+          guideText = '신속한 심폐소생술과 AED 사용으로 소중한 생명을 구했습니다!';
+        }
+
+        drawTopHud('🫀 심폐소생술 체험', stepBadge, guideText);
+
+        if (cprSim.step === 5) {
+          drawCompleteOverlay(
+            '심폐소생술 & AED 처치 성공!',
+            '의식 확인 → 119 신고 및 AED 요청 → 분당 100~120회 가슴 압박 → AED 패드 부착 및 쇼크 순서를 정확히 수행했습니다.',
+            () => resetCpr()
+          );
+        }
+      }
+
+      // [수정 6] 디테일을 보강한 누운 환자 일러스트
+      function drawDetailedPatient(cx, cy, depth, recovered) {
+        ctx.save();
+        const skinColor = recovered ? '#fed7aa' : '#e2e8f0';
+        const cheekColor = recovered ? 'rgba(244, 63, 94, 0.32)' : 'rgba(148, 163, 184, 0.25)';
+
+        // 1. 양팔 (자연스럽게 옆에 놓임)
+        roundRect(cx - 165, cy - 118, 165, 36, 18);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fill();
+        roundRect(cx - 165, cy + 82, 165, 36, 18);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fill();
+        // 손
+        ctx.beginPath();
+        ctx.arc(cx + 12, cy - 100, 18, 0, Math.PI * 2);
+        ctx.arc(cx + 12, cy + 100, 18, 0, Math.PI * 2);
+        ctx.fillStyle = skinColor;
+        ctx.fill();
+
+        // 2. 하체 (바지 & 벨트)
+        roundRect(cx + 115, cy - 72, 340, 144, 34);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        // 바지 중앙선
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(cx + 210, cy);
+        ctx.lineTo(cx + 450, cy);
+        ctx.stroke();
+
+        // 3. 상체 (입체감 있는 티셔츠 & 어깨선, 압박 시 가슴 눌림 반영)
+        const chestScale = 1 - depth * 0.08;
+        ctx.save();
+        ctx.translate(cx - 20, cy);
+        ctx.scale(chestScale, chestScale);
+
+        roundRect(-145, -96, 290, 192, 48);
+        ctx.fillStyle = '#2563eb';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#1d4ed8';
+        ctx.stroke();
+
+        // 옷깃 V넥
+        ctx.beginPath();
+        ctx.moveTo(-142, -32);
+        ctx.lineTo(-102, 0);
+        ctx.lineTo(-142, 32);
+        ctx.fillStyle = skinColor;
+        ctx.fill();
+
+        // 어깨 강조 타원 (1단계 타겟)
+        if (cprSim.step === 1) {
+          ctx.beginPath();
+          ctx.arc(-115, -62, 34, 0, Math.PI * 2);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 4;
+          ctx.setLineDash([8, 6]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 가슴 압박 포인트 (흉골 중앙)
+        ctx.beginPath();
+        ctx.arc(15, 0, 38, 0, Math.PI * 2);
+        ctx.fillStyle = cprSim.step === 3 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255,255,255,0.12)';
+        ctx.fill();
+        if (cprSim.step === 3) {
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.stroke();
+        }
+
+        // AED 패드 위치 & 부착 상태 (4단계)
+        if (cprSim.step >= 4) {
+          // 패드 1 (우측 쇄골 아래)
+          roundRect(-78, -74, 54, 42, 8);
+          ctx.fillStyle = cprSim.pad1Attached ? '#facc15' : 'rgba(250, 204, 21, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // 패드 2 (좌측 옆구리)
+          roundRect(38, 36, 54, 42, 8);
+          ctx.fillStyle = cprSim.pad2Attached ? '#facc15' : 'rgba(250, 204, 21, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = '#facc15';
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 4. 목 & 머리
+        roundRect(cx - 195, cy - 22, 42, 44, 12);
+        ctx.fillStyle = skinColor;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx - 245, cy, 62, 0, Math.PI * 2);
+        ctx.fillStyle = skinColor;
+        ctx.fill();
+
+        // 머리카락
+        ctx.beginPath();
+        ctx.arc(cx - 252, cy, 64, Math.PI * 0.58, Math.PI * 1.42);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        // 볼 혈색
+        ctx.beginPath();
+        ctx.arc(cx - 232, cy - 28, 12, 0, Math.PI * 2);
+        ctx.arc(cx - 232, cy + 28, 12, 0, Math.PI * 2);
+        ctx.fillStyle = cheekColor;
+        ctx.fill();
+
+        // 눈 & 입 표정
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 4;
+        if (!recovered) {
+          // 의식 없음 (감긴 눈)
+          ctx.beginPath();
+          ctx.moveTo(cx - 256, cy - 26);
+          ctx.lineTo(cx - 256, cy - 12);
+          ctx.moveTo(cx - 256, cy + 12);
+          ctx.lineTo(cx - 256, cy + 26);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.ellipse(cx - 216, cy, 8, 13, 0, 0, Math.PI * 2);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fill();
+        } else {
+          // 의식 회복 (뜬 눈 & 미소)
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(cx - 256, cy - 18, 5, 0, Math.PI * 2);
+          ctx.arc(cx - 256, cy + 18, 5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(cx - 222, cy, 14, -Math.PI * 0.4, Math.PI * 0.4);
+          ctx.strokeStyle = '#e11d48';
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 10. 시나리오 5: 하임리히법 (수정 7: 캐릭터 리뉴얼 + 팔꿈치까지 표현 + 표정 세밀화)
+      // =========================================================================
+      function updateAndDrawHeimlich(dt) {
+        const bg = ctx.createLinearGradient(0, 118, 0, CANVAS_H);
+        bg.addColorStop(0, '#1e1b4b');
+        bg.addColorStop(0.76, '#312e81');
+        bg.addColorStop(0.761, '#334155');
+        bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 118, CANVAS_W, CANVAS_H);
+
+        // 압박 애니메이션 감쇠
+        heimSim.thrustAnim *= Math.pow(0.03, dt);
+
+        // 이물질 튀어나오는 연출
+        if (heimSim.expelledObject) {
+          const obj = heimSim.expelledObject;
+          obj.x += obj.vx * dt;
+          obj.y += obj.vy * dt;
+          obj.vy += 980 * dt;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(obj.x, obj.y, 16, 0, Math.PI * 2);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // [수정 7] 리뉴얼된 환자 & 구조자 (팔꿈치까지 이어지는 팔 구조 + 세밀한 표정)
+        drawHeimlichPair(890, 620, heimSim.thrustAnim, heimSim.step === 3);
+
+        // 상단 HUD
+        let stepBadge = '1단계 / 2단계';
+        let guideText = '환자가 목을 감싸 쥐고 숨을 쉬지 못합니다! [하임리히법 시작]을 누르세요!';
+        if (heimSim.step === 2) {
+          stepBadge = '2단계 / 2단계';
+          guideText = '배꼽 위 명치 아래를 안쪽 위(J자) 방향으로 강하게 5회 밀어 올리세요!';
+        } else if (heimSim.step === 3) {
+          stepBadge = '체험 완료!';
+          guideText = '기도를 막고 있던 이물질이 배출되어 호흡이 돌아왔습니다!';
+        }
+        drawTopHud('🫁 하임리히법 체험', stepBadge, guideText);
+
+        // 단계별 UI
+        if (heimSim.step === 1) {
+          drawButton(1340, 460, 420, 120, '🆘 하임리히법 실시하기', {
+            bg: '#7c3aed',
+            border: '#facc15',
+            fontSize: 32,
+            pulse: true,
+            subLabel: '환자 뒤에서 양팔로 감싸 안기'
+          });
+        } else if (heimSim.step === 2) {
+          // 후상방(안쪽 위) 압박 방향 화살표 가이드
+          drawGuideArrow(960, 560, 'up', `안쪽 위(J자) 밀어올리기 (${heimSim.thrusts}/${heimSim.targetThrusts})`, '#facc15');
+
+          drawButton(1340, 460, 420, 130, '⬆️ 복부 강하게 밀어올리기', {
+            bg: '#dc2626',
+            border: '#fef08a',
+            fontSize: 32,
+            pulse: true,
+            subLabel: `남은 횟수: ${heimSim.targetThrusts - heimSim.thrusts}회 (복부 직접 터치 가능)`
+          });
+        } else if (heimSim.step === 3) {
+          drawCompleteOverlay(
+            '하임리히법 이물질 배출 성공!',
+            '환자 뒤에서 양팔로 감싸 안고, 주먹 쥔 손을 배꼽과 명치 사이에 댄 뒤 안쪽 위(J자) 방향으로 강하게 밀어 올려 기도를 확보했습니다.',
+            () => resetHeimlich()
+          );
+        }
+      }
+
+      // [수정 7] 캐릭터 디자인 개선 + 팔꿈치(상완·팔꿈치·전완·주먹)까지 표현 + 세밀한 표정
+      function drawHeimlichPair(cx, cy, thrust, relieved) {
+        ctx.save();
+        const pushX = thrust * 24;
+        const pushY = -thrust * 26;
+
+        // 바닥 그림자
+        ctx.beginPath();
+        ctx.ellipse(cx - 20, cy + 310, 210, 26, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.38)';
+        ctx.fill();
+
+        // =========================================================
+        // 1. 뒤쪽 구조자 (Rescuer)
+        // =========================================================
+        const rx = cx - 125 + pushX * 0.4;
+        const ry = cy;
+
+        // 구조자 다리
+        roundRect(rx - 44, ry + 135, 34, 165, 14);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        roundRect(rx + 6, ry + 135, 34, 165, 14);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+
+        // 구조자 몸통
+        roundRect(rx - 58, ry - 45, 116, 190, 30);
+        ctx.fillStyle = '#0284c7';
+        ctx.fill();
+
+        // 구조자 목 & 머리
+        roundRect(rx - 16, ry - 72, 32, 32, 10);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(rx, ry - 115, 50, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+        // 구조자 헤어
+        ctx.beginPath();
+        ctx.arc(rx - 6, ry - 122, 52, Math.PI * 0.85, Math.PI * 2.02);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        // 구조자 집중 표정 (눈썹 & 눈)
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(rx + 14, ry - 130);
+        ctx.lineTo(rx + 32, ry - 124);
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(rx + 24, ry - 116, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // =========================================================
+        // 2. 앞쪽 환자 (Patient — 리뉴얼 디자인 & 세밀한 표정)
+        // =========================================================
+        const px = cx + 45 + pushX * 0.5;
+        const py = cy + pushY * 0.35;
+
+        // 환자 다리
+        roundRect(px - 36, py + 140, 32, 160, 14);
+        ctx.fillStyle = '#334155';
+        ctx.fill();
+        roundRect(px + 8, py + 140, 32, 160, 14);
+        ctx.fillStyle = '#475569';
+        ctx.fill();
+
+        // 환자 상체 (약간 앞으로 숙임)
+        ctx.save();
+        ctx.translate(px, py + 55);
+        ctx.rotate(relieved ? 0.04 : 0.16);
+        roundRect(-56, -105, 112, 195, 32);
+        ctx.fillStyle = '#f97316';
+        ctx.fill();
+        // 셔츠 칼라
+        ctx.beginPath();
+        ctx.moveTo(-22, -105);
+        ctx.lineTo(0, -82);
+        ctx.lineTo(22, -105);
+        ctx.fillStyle = '#ffedd5';
+        ctx.fill();
+
+        // 1단계일 때 환자가 자신의 목을 감싼 팔
+        if (heimSim.step === 1) {
+          roundRect(10, -118, 46, 22, 11);
+          ctx.fillStyle = '#ea580c';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(24, -124, 14, 0, Math.PI * 2);
+          ctx.fillStyle = '#fca5a5';
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 환자 머리 (세밀한 표정 변화!)
+        const headX = px + (relieved ? 6 : 22);
+        const headY = py - 102 + (relieved ? 0 : 10);
+        const faceColor = relieved ? '#fed7aa' : '#fda4af'; // 질식 시 붉어진 안색 -> 성공 시 정상 혈색
+
+        ctx.beginPath();
+        ctx.arc(headX, headY, 54, 0, Math.PI * 2);
+        ctx.fillStyle = faceColor;
+        ctx.fill();
+
+        // 환자 헤어스타일
+        ctx.beginPath();
+        ctx.arc(headX - 6, headY - 8, 56, Math.PI * 0.85, Math.PI * 2.05);
+        ctx.fillStyle = '#312e81';
+        ctx.fill();
+
+        if (!relieved) {
+          // [세밀한 고통/기도폐쇄 표정]
+          // 찡그린 눈썹
+          ctx.strokeStyle = '#4c0519';
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.moveTo(headX + 4, headY - 22);
+          ctx.lineTo(headX + 20, headY - 12);
+          ctx.moveTo(headX + 42, headY - 22);
+          ctx.lineTo(headX + 28, headY - 12);
+          ctx.stroke();
+
+          // 크게 뜬 당황한 눈
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(headX + 14, headY - 4, 8, 0, Math.PI * 2);
+          ctx.arc(headX + 34, headY - 4, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(headX + 16, headY - 4, 4, 0, Math.PI * 2);
+          ctx.arc(headX + 36, headY - 4, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 벌린 입 (숨 막힘)
+          ctx.beginPath();
+          ctx.ellipse(headX + 24, headY + 24, 14, 17, 0, 0, Math.PI * 2);
+          ctx.fillStyle = '#881337';
+          ctx.fill();
+
+          // 식은땀 방울
+          ctx.beginPath();
+          ctx.arc(headX - 24, headY - 6, 6, 0, Math.PI * 2);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fill();
+        } else {
+          // [세밀한 안도/호흡 회복 표정]
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 4;
+          // 편안한 반달 눈매
+          ctx.beginPath();
+          ctx.arc(headX + 14, headY - 4, 8, Math.PI, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(headX + 34, headY - 4, 8, Math.PI, Math.PI * 2);
+          ctx.stroke();
+
+          // 안도하는 미소
+          ctx.beginPath();
+          ctx.arc(headX + 24, headY + 16, 14, 0.15 * Math.PI, 0.85 * Math.PI);
+          ctx.strokeStyle = '#e11d48';
+          ctx.lineWidth = 4.5;
+          ctx.stroke();
+        }
+
+        // =========================================================
+        // 3. [수정 7] 구조자의 팔꿈치(상완 -> 팔꿈치 관절 -> 전완 -> 주먹) 표현!
+        // =========================================================
+        const shoulderX = rx + 12;
+        const shoulderY = ry - 24;
+        const elbowX = rx - 18 + pushX * 0.3;
+        const elbowY = ry + 68 + pushY * 0.2;
+        const fistX = px + 36 + pushX * 0.85;
+        const fistY = py + 58 + pushY * 0.95;
+
+        // 상완 (어깨 -> 팔꿈치)
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(shoulderX, shoulderY);
+        ctx.lineTo(elbowX, elbowY);
+        ctx.lineWidth = 34;
+        ctx.strokeStyle = '#0284c7';
+        ctx.stroke();
+
+        // 팔꿈치 관절 강조 (입체 쉐이딩)
+        ctx.beginPath();
+        ctx.arc(elbowX, elbowY, 18, 0, Math.PI * 2);
+        ctx.fillStyle = '#0369a1';
+        ctx.fill();
+
+        // 전완부 (팔꿈치 -> 환자 복부 앞 주먹까지 감싸 안음)
+        ctx.beginPath();
+        ctx.moveTo(elbowX, elbowY);
+        ctx.lineTo(fistX, fistY);
+        ctx.lineWidth = 30;
+        ctx.strokeStyle = '#0ea5e9';
+        ctx.stroke();
+
+        // 왼손 주먹 & 오른손 감싸 쥔 디테일 (배꼽 위 명치 아래)
+        ctx.beginPath();
+        ctx.arc(fistX, fistY, 22, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#c2410c';
+        ctx.stroke();
+
+        // 감싸 쥔 반대손 손가락 마디 선
+        ctx.beginPath();
+        ctx.arc(fistX + 6, fistY + 4, 18, -0.5, 1.4);
+        ctx.strokeStyle = '#ea580c';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 11. 공통 완료 모달 오버레이
+      // =========================================================================
+      function drawCompleteOverlay(title, desc, onRetry) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(0, 118, CANVAS_W, CANVAS_H - 118);
+
+        const bx = 430, by = 290, bw = 1060, bh = 510;
+        roundRect(bx, by, bw, bh, 34);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#22c55e';
+        ctx.stroke();
+
+        ctx.font = '76px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🎉', bx + bw / 2, by + 95);
+
+        ctx.fillStyle = '#4ade80';
+        ctx.font = '900 46px "Malgun Gothic", sans-serif';
+        ctx.fillText(title, bx + bw / 2, by + 178);
+
+        // 줄바꿈 설명
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '700 26px "Malgun Gothic", sans-serif';
+        const words = desc.split(' ');
+        let line = '';
+        let ly = by + 245;
+        for (const w of words) {
+          const test = line + w + ' ';
+          if (ctx.measureText(test).width > bw - 140) {
+            ctx.fillText(line.trim(), bx + bw / 2, ly);
+            line = w + ' ';
+            ly += 40;
+          } else {
+            line = test;
+          }
+        }
+        if (line.trim()) ctx.fillText(line.trim(), bx + bw / 2, ly);
+
+        drawButton(bx + 120, by + 375, 370, 88, '🔄 다시 체험하기', {
+          bg: '#334155',
+          border: '#94a3b8',
+          fontSize: 28
+        });
+        drawButton(bx + 570, by + 375, 370, 88, '🏠 다른 안전체험 선택', {
+          bg: '#16a34a',
+          border: '#86efac',
+          fontSize: 28
+        });
+
+        state._completeBtns = {
+          retry: { x: bx + 120, y: by + 375, w: 370, h: 88, fn: onRetry },
+          menu: { x: bx + 570, y: by + 375, w: 370, h: 88 }
+        };
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 12. 입력 이벤트 처리 (Pointer + Touch + Mouse 3중 통합 & 중복 차단)
+      // =========================================================================
+      function handleDown(pt) {
+        state.lastActivity = Date.now();
+        state.pointerDown = true;
+        state.pointerPos = pt;
+        addRipple(pt.x, pt.y);
+
+        // 메인 메뉴 화면
+        if (state.screen === 'MENU') {
+          if (hitRect(pt, 1612, 36, 118, 66)) {
+            soundEnabled = !soundEnabled;
+            SFX.tap();
+            return;
+          }
+          if (hitRect(pt, 1744, 36, 136, 66)) {
+            videoLayer.classList.remove('hidden');
+            state.standbyLockUntil = performance.now() + 400;
+            return;
+          }
+          for (const c of MENU_CARDS) {
+            if (c._rect && hitRect(pt, c._rect.x, c._rect.y, c._rect.w, c._rect.h)) {
+              SFX.tap();
+              enterScenario(c.id);
+              return;
+            }
+          }
+          return;
+        }
+
+        // 공통 상단 HUD 버튼
+        if (hitRect(pt, 32, 22, 185, 72)) {
+          SFX.tap();
+          state.screen = 'MENU';
+          return;
+        }
+        if (hitRect(pt, 1612, 22, 118, 72)) {
+          soundEnabled = !soundEnabled;
+          SFX.tap();
+          return;
+        }
+        if (hitRect(pt, 1744, 22, 146, 72)) {
+          SFX.tap();
+          videoLayer.classList.remove('hidden');
+          state.standbyLockUntil = performance.now() + 400;
+          return;
+        }
+
+        // 완료 모달 버튼 처리
+        const isDone =
+          (state.screen === 'FIRE' && fireSim.step === 4) ||
+          (state.screen === 'EARTHQUAKE' && eqSim.step === 4) ||
+          (state.screen === 'DISASTER' && disSim.done) ||
+          (state.screen === 'CPR' && cprSim.step === 5) ||
+          (state.screen === 'HEIMLICH' && heimSim.step === 3);
+
+        if (isDone && state._completeBtns) {
+          if (hitRect(pt, state._completeBtns.retry.x, state._completeBtns.retry.y, state._completeBtns.retry.w, state._completeBtns.retry.h)) {
+            SFX.tap();
+            state._completeBtns.retry.fn();
+            return;
+          }
+          if (hitRect(pt, state._completeBtns.menu.x, state._completeBtns.menu.y, state._completeBtns.menu.w, state._completeBtns.menu.h)) {
+            SFX.tap();
+            state.screen = 'MENU';
+            return;
+          }
+          return;
+        }
+
+        // [1] 화재안전 입력
+        if (state.screen === 'FIRE') {
+          if (fireSim.step === 1 && !fireSim.pinFlying) {
+            // 안전핀 영역 확대 히트박스
+            if (hitRect(pt, 610, 415, 130, 85)) {
+              fireSim.pinFlying = true;
+              SFX.pin();
+              showToast('안전핀이 뽑혔습니다! 이제 호스를 불길 아랫부분에 조준하세요.');
+            }
+          } else if (fireSim.step === 2) {
+            // 호스 또는 화염 아랫부분 터치 시 즉시 조준 완료
+            if (hitRect(pt, 1200, 620, 420, 320) || hitRect(pt, 700, 630, 220, 180)) {
+              fireSim.nozzleAimed = true;
+              fireSim.step = 3;
+              SFX.tap();
+              showToast('화원 조준 완료! 손잡이 또는 바로 옆 분사 버튼을 꾹 누르세요.');
+            }
+          } else if (fireSim.step === 3) {
+            // [수정 3] 손잡이 영역 자체 OR 손잡이 바로 옆 분사 버튼 둘 다 작동!
+            const hitHandle = hitRect(pt, 515, 405, 185, 105);
+            const hitNearBtn = hitRect(pt, 735, 395, 250, 88);
+            if (hitHandle || hitNearBtn) {
+              fireSim.spraying = true;
+            }
+          }
+        }
+
+        // [2] 지진안전 입력
+        else if (state.screen === 'EARTHQUAKE') {
+          if (eqSim.step === 1) {
+            if (!eqSim.underTable && hitRect(pt, 420, 620, 350, 270)) {
+              eqSim.underTable = true;
+              eqSim.holdingTable = true;
+              SFX.tap();
+            } else if (eqSim.underTable && hitRect(pt, 420, 450, 350, 440)) {
+              eqSim.holdingTable = true;
+            }
+          } else if (eqSim.step === 2) {
+            if (hitRect(pt, 730, 420, 460, 108)) {
+              eqSim.headProtected = true;
+              eqSim.step = 3;
+              SFX.tap();
+              showToast('머리를 보호하며 비상구로 이동합니다!');
+            }
+          }
+        }
+
+        // [3] 재난안전 입력
+        else if (state.screen === 'DISASTER') {
+          if (!disSim.transitioning && !disSim.done) {
+            const q = disSim.questions[disSim.stage];
+            for (const opt of q.options) {
+              if (opt._rect && hitRect(pt, opt._rect.x, opt._rect.y, opt._rect.w, opt._rect.h)) {
+                if (opt.correct) {
+                  disSim.transitioning = true;
+                  SFX.tap();
+                  showToast('정답! 자세를 낮추어 장애물 아래로 안전하게 통과합니다.', '#4ade80');
+                } else {
+                  SFX.wrong();
+                  showToast('위험합니다! 연기와 장애물을 피해 자세를 낮춰야 합니다.', '#f87171');
+                }
+                return;
+              }
+            }
+          }
+        }
+
+        // [4] 심폐소생술 입력
+        else if (state.screen === 'CPR') {
+          if (cprSim.step === 1) {
+            // 어깨 영역 터치
+            if (hitCircle(pt, 695, 625, 115)) {
+              cprSim.shoulderTaps += 1;
+              cprSim.tapWave = 1;
+              SFX.tap();
+              if (cprSim.shoulderTaps >= 3) {
+                cprSim.step = 2;
+                showToast('의식이 없습니다! 119 신고와 AED 요청 버튼을 누르세요.');
+              }
+            }
+          } else if (cprSim.step === 2) {
+            if (!cprSim.called119 && hitRect(pt, 1510, 310, 350, 120)) {
+              cprSim.called119 = true;
+              SFX.beep();
+            }
+            if (!cprSim.requestedAed && hitRect(pt, 1510, 465, 350, 120)) {
+              cprSim.requestedAed = true;
+              SFX.beep();
+            }
+            if (cprSim.called119 && cprSim.requestedAed) {
+              cprSim.step = 3;
+              showToast('즉시 가슴 중앙을 강하고 빠르게 압박하세요!');
+            }
+          } else if (cprSim.step === 3) {
+            // 가슴 압박 지점 터치
+            if (hitCircle(pt, 835, 695, 125)) {
+              cprSim.compressions += 1;
+              cprSim.chestDepth = 1;
+              SFX.cpr();
+              if (cprSim.compressions >= cprSim.targetCompressions) {
+                cprSim.step = 4;
+                showToast('AED가 도착했습니다! 가슴의 두 위치에 패드를 부착하세요.');
+              }
+            }
+          } else if (cprSim.step === 4) {
+            if (!cprSim.pad1Attached && hitCircle(pt, 755, 635, 75)) {
+              cprSim.pad1Attached = true;
+              SFX.tap();
+            } else if (!cprSim.pad2Attached && hitCircle(pt, 875, 745, 75)) {
+              cprSim.pad2Attached = true;
+              SFX.tap();
+            }
+            if (cprSim.pad1Attached && cprSim.pad2Attached) {
+              cprSim.shockReady = true;
+            }
+            if (cprSim.shockReady && hitRect(pt, 1510, 635, 350, 140)) {
+              cprSim.shockFlash = 1;
+              cprSim.recovered = true;
+              cprSim.step = 5;
+              state.completed.CPR = true;
+              SFX.shock();
+              setTimeout(() => SFX.success(), 350);
+            }
+          }
+        }
+
+        // [5] 하임리히법 입력
+        else if (state.screen === 'HEIMLICH') {
+          if (heimSim.step === 1) {
+            if (hitRect(pt, 1340, 460, 420, 120) || hitCircle(pt, 930, 620, 160)) {
+              heimSim.step = 2;
+              SFX.tap();
+              showToast('환자 뒤에서 감싸 안고 복부를 안쪽 위로 5회 밀어 올리세요!');
+            }
+          } else if (heimSim.step === 2) {
+            if (hitRect(pt, 1340, 460, 420, 130) || hitCircle(pt, 960, 675, 130)) {
+              heimSim.thrusts += 1;
+              heimSim.thrustAnim = 1;
+              SFX.thrust();
+              if (heimSim.thrusts >= heimSim.targetThrusts) {
+                heimSim.step = 3;
+                state.completed.HEIMLICH = true;
+                heimSim.expelledObject = { x: 985, y: 545, vx: 320, vy: -290 };
+                SFX.success();
+              }
+            }
+          }
+        }
+      }
+
+      function handleUp() {
+        state.pointerDown = false;
+        fireSim.spraying = false;
+        eqSim.holdingTable = false;
+      }
+
+      // 대기 화면 해제 (Pointer + Touch + Mouse 통합)
+      function dismissStandby(e) {
+        if (e) e.preventDefault();
+        ensureAudio();
+        SFX.tap();
+        videoLayer.classList.add('hidden');
+        state.screen = 'MENU';
+        state.lastActivity = Date.now();
+        state.standbyLockUntil = performance.now() + 450;
+      }
+
+      videoLayer.addEventListener('pointerdown', dismissStandby);
+      videoLayer.addEventListener('touchstart', dismissStandby, { passive: false });
+      videoLayer.addEventListener('mousedown', dismissStandby);
+
+      // 캔버스 3중 통합 이벤트 리스너 (중복 가상 마우스 이벤트 차단 포함)
+      canvas.addEventListener('pointerdown', (e) => {
+        if (performance.now() < state.standbyLockUntil) return;
+        if (e.pointerType === 'touch') state.lastTouchTime = performance.now();
+        if (e.pointerType === 'mouse' && performance.now() - state.lastTouchTime < 400) return;
+        handleDown(clientToCanvas(e.clientX, e.clientY));
+      });
+
+      canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (performance.now() < state.standbyLockUntil) return;
+        state.lastTouchTime = performance.now();
+        if (e.touches.length > 0) {
+          handleDown(clientToCanvas(e.touches[0].clientX, e.touches[0].clientY));
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (performance.now() < state.standbyLockUntil) return;
+        if (performance.now() - state.lastTouchTime < 400) return;
+        handleDown(clientToCanvas(e.clientX, e.clientY));
+      });
+
+      window.addEventListener('pointerup', handleUp);
+      window.addEventListener('touchend', handleUp);
+      window.addEventListener('mouseup', handleUp);
+
+      // =========================================================================
+      // 13. 메인 애니메이션 루프
+      // =========================================================================
+      let lastTime = performance.now();
+
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        // 60초 무조작 시 대기화면 자동 복귀
+        if (videoLayer.classList.contains('hidden') && Date.now() - state.lastActivity > 60000) {
+          videoLayer.classList.remove('hidden');
+          state.screen = 'MENU';
+        }
+
+        ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+        if (state.screen === 'MENU') drawMenu();
+        else if (state.screen === 'FIRE') updateAndDrawFire(dt);
+        else if (state.screen === 'EARTHQUAKE') updateAndDrawEarthquake(dt);
+        else if (state.screen === 'DISASTER') updateAndDrawDisaster(dt);
+        else if (state.screen === 'CPR') updateAndDrawCpr(dt);
+        else if (state.screen === 'HEIMLICH') updateAndDrawHeimlich(dt);
+
+        // 상단 알림 토스트
+        if (now < state.toast.until && state.toast.text) {
+          ctx.save();
+          ctx.font = '900 26px "Malgun Gothic", sans-serif';
+          const tw = ctx.measureText(state.toast.text).width + 64;
+          const tx = (CANVAS_W - tw) / 2;
+          const ty = 138;
+          roundRect(tx, ty, tw, 54, 27);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = state.toast.color;
+          ctx.stroke();
+          ctx.fillStyle = state.toast.color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(state.toast.text, CANVAS_W / 2, ty + 27);
+          ctx.restore();
+        }
+
+        // 전 시나리오 공통 터치 파동(Ripple) 렌더링
+        for (let i = state.ripples.length - 1; i >= 0; i--) {
+          const rp = state.ripples[i];
+          rp.r += 240 * dt;
+          rp.alpha -= 2.1 * dt;
+          if (rp.alpha <= 0) {
+            state.ripples.splice(i, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(56, 189, 248, ${rp.alpha})`;
+          ctx.lineWidth = 5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
