@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>소화기 3단계 터치 시뮬레이션</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0f172a;
+      font-family: 'Malgun Gothic', '맑은 고딕', sans-serif;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0f172a;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    /* 대기 모드 로컬 안내영상 레이어 (구버전 Edge 호환 좌표 명시) */
+    #videoLayer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    #videoLayer.hidden {
+      display: none;
+    }
+
+    /* video 요소가 터치 이벤트를 가로채지 못하도록 차단 */
+    #promoVideo, #fallbackStandby {
+      pointer-events: none;
+    }
+
+    #promoVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* 영상 파일이 없을 때 표시되는 자체 대기 화면 */
+    #fallbackStandby {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background: linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      text-align: center;
+      padding: 40px;
+    }
+
+    #fallbackStandby.hidden {
+      display: none;
+    }
+
+    .standby-badge {
+      background: #ef4444;
+      color: #fff;
+      font-size: 28px;
+      font-weight: 800;
+      padding: 12px 32px;
+      border-radius: 999px;
+      margin-bottom: 24px;
+      box-shadow: 0 8px 20px rgba(239, 68, 68, 0.4);
+    }
+
+    .standby-title {
+      font-size: 64px;
+      font-weight: 900;
+      line-height: 1.3;
+      margin-bottom: 18px;
+      text-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .standby-sub {
+      font-size: 32px;
+      color: #cbd5e1;
+    }
+
+    /* 대기 화면 하단 터치 유도 배너 */
+    #touchBanner {
+      position: absolute;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.88);
+      border: 4px solid #facc15;
+      border-radius: 999px;
+      padding: 22px 54px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.55);
+      animation: bannerPulse 1.8s infinite ease-in-out;
+      pointer-events: none;
+    }
+
+    .banner-icon {
+      font-size: 46px;
+      animation: waveHand 1.2s infinite ease-in-out;
+    }
+
+    .banner-text {
+      color: #ffffff;
+      font-size: 38px;
+      font-weight: 900;
+      letter-spacing: -0.5px;
+      white-space: nowrap;
+    }
+
+    .banner-text span {
+      color: #facc15;
+    }
+
+    @keyframes bannerPulse {
+      0%, 100% { transform: translateX(-50%) scale(1); }
+      50% { transform: translateX(-50%) scale(1.04); }
+    }
+
+    @keyframes waveHand {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(-16deg); }
+      75% { transform: rotate(16deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas" width="1920" height="1080"></canvas>
+
+    <!-- 대기 모드: 로컬 안내영상 + 하단 배너 -->
+    <div id="videoLayer">
+      <video id="promoVideo" src="promo.mp4" autoplay loop playsinline></video>
+      <div id="fallbackStandby" class="hidden">
+        <div class="standby-badge">119 소방안전체험관</div>
+        <div class="standby-title">불이 났을 때 소화기,<br>어떻게 사용할까요?</div>
+        <div class="standby-sub">화면을 터치하면 소화기 체험이 시작됩니다</div>
+      </div>
+      <div id="touchBanner">
+        <div class="banner-icon">🧯</div>
+        <div class="banner-text">화면을 터치해 <span>소화기 사용법</span> 체험하기!</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * 구버전 Edge / Chrome 브라우저용 roundRect 호환 보완 코드
+     * (인터넷이 없는 Windows 10 PC에서 화면이 멈추는 현상 방지)
+     */
+    if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+      CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radii) {
+        var r = Array.isArray(radii) ? radii : [radii || 0, radii || 0, radii || 0, radii || 0];
+        if (r.length === 1) r = [r[0], r[0], r[0], r[0]];
+        if (r.length === 2) r = [r[0], r[1], r[0], r[1]];
+        var maxR = Math.min(Math.abs(w), Math.abs(h)) / 2;
+        var tl = Math.max(0, Math.min(r[0] || 0, maxR));
+        var tr = Math.max(0, Math.min(r[1] || 0, maxR));
+        var br = Math.max(0, Math.min(r[2] || 0, maxR));
+        var bl = Math.max(0, Math.min(r[3] || 0, maxR));
+
+        this.moveTo(x + tl, y);
+        this.lineTo(x + w - tr, y);
+        this.quadraticCurveTo(x + w, y, x + w, y + tr);
+        this.lineTo(x + w, y + h - br);
+        this.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+        this.lineTo(x + bl, y + h);
+        this.quadraticCurveTo(x, y + h, x, y + h - bl);
+        this.lineTo(x, y + tl);
+        this.quadraticCurveTo(x, y, x + tl, y);
+        this.closePath();
+        return this;
+      };
+    }
+
+    const CONFIG = {
+      WIDTH: 1920,
+      HEIGHT: 1080,
+      IDLE_TIMEOUT_MS: 30000,      // 미조작 시 안내영상 복귀 시간 (30초)
+      COUNTDOWN_START_MS: 25000,   // 카운트다운 표시 시작 시점 (25초)
+      COMPLETE_STAY_MS: 5500,      // 체험 성공 화면 유지 시간 (5.5초)
+      PIN_DRAG_THRESHOLD: 90,      // 1단계: 안전핀 드래그 성공 거리 (px)
+      PIN_TAP_REQUIRED: 3,         // 1단계: 유아 보정용 연속 터치 횟수
+      HOSE_SNAP_RADIUS: 190,       // 2단계: 불꽃 아랫부분 자석 흡착 반경 (px)
+      SPRAY_REQUIRED_SEC: 2.5,     // 3단계: 완전 진압에 필요한 분사 시간 (초)
+      ENABLE_TTS: true
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const videoLayer = document.getElementById('videoLayer');
+    const promoVideo = document.getElementById('promoVideo');
+    const fallbackStandby = document.getElementById('fallbackStandby');
+
+    // Windows 터치 길게 누르기(우클릭 메뉴) 원천 차단
+    window.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      return false;
+    });
+
+    promoVideo.addEventListener('error', () => {
+      promoVideo.style.display = 'none';
+      fallbackStandby.classList.remove('hidden');
+    });
+
+    function playPromoVideo() {
+      promoVideo.currentTime = 0;
+      promoVideo.muted = false;
+      promoVideo.play().catch(() => {
+        promoVideo.muted = true;
+        promoVideo.play().catch(() => {});
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 오프라인 효과음(Web Audio API) 및 한국어 음성(TTS) 엔진
+     * ============================================================================
+     */
+    class SoundManager {
+      constructor() {
+        this.ctx = null;
+        this.sprayNode = null;
+      }
+
+      init() {
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        } catch (e) {}
+      }
+
+      playChime() {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.08);
+          gain.gain.setValueAtTime(0.18, now + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.35);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.08);
+          osc.stop(now + i * 0.08 + 0.36);
+        });
+      }
+
+      playPinPull() {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(900, now);
+        osc.frequency.exponentialRampToValueAtTime(1600, now + 0.12);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      }
+
+      playHoseAim() {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.15);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.22);
+      }
+
+      startSpray() {
+        this.init();
+        if (!this.ctx || this.sprayNode) return;
+        const bufferSize = this.ctx.sampleRate * 2;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 1800;
+        filter.Q.value = 0.8;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.01, this.ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.22, this.ctx.currentTime + 0.08);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start();
+
+        this.sprayNode = noise;
+      }
+
+      stopSpray() {
+        if (this.sprayNode) {
+          try {
+            this.sprayNode.stop();
+            this.sprayNode.disconnect();
+          } catch (e) {}
+          this.sprayNode = null;
+        }
+      }
+
+      playFanfare() {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.11);
+          gain.gain.setValueAtTime(0.22, now + i * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.55);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.11);
+          osc.stop(now + i * 0.11 + 0.6);
+        });
+      }
+
+      speak(text) {
+        if (!CONFIG.ENABLE_TTS || !('speechSynthesis' in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'ko-KR';
+          utter.rate = 1.02;
+          utter.pitch = 1.12;
+          window.speechSynthesis.speak(utter);
+        } catch (e) {}
+      }
+
+      stopSpeech() {
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+      }
+    }
+
+    const sound = new SoundManager();
+
+    /**
+     * ============================================================================
+     * 게임 상태 정의
+     * ============================================================================
+     */
+    const STATE = {
+      mode: 'IDLE', // 'IDLE' | 'STEP1' | 'STEP2' | 'STEP3' | 'COMPLETE'
+      lastActivity: performance.now(),
+      stepEnteredAt: 0,
+      voiceRepeated: false,
+      completeAt: 0,
+      isDown: false,
+      lastTouchTime: 0,
+      touchRipple: null,
+
+      pin: {
+        baseX: 660,
+        baseY: 575,
+        offsetX: 0,
+        dragging: false,
+        dragStartX: 0,
+        tapCount: 0,
+        pulled: false
+      },
+
+      hose: {
+        restX: 430,
+        restY: 820,
+        x: 430,
+        y: 820,
+        dragging: false,
+        aimed: false
+      },
+
+      fire: {
+        x: 1360,
+        y: 440,
+        targetX: 1360,
+        targetY: 455,
+        health: 1.0
+      },
+
+      spray: {
+        isHolding: false,
+        btnX: 1180,
+        btnY: 680,
+        btnW: 340,
+        btnH: 200
+      },
+
+      resetBtn: {
+        x: 110,
+        y: 895,
+        w: 165,
+        h: 78
+      },
+
+      particles: [],
+      confetti: []
+    };
+
+    const STEP_TEXTS = {
+      STEP1: {
+        subtitle: '1단계: 노란 안전핀을 옆으로 쭉 뽑아요!',
+        voice: '먼저 노란색 안전핀을 옆으로 쭉 뽑아주세요!'
+      },
+      STEP2: {
+        subtitle: '2단계: 호스를 잡고 불 아랫부분을 겨눠요!',
+        voice: '잘했어요! 이제 호스를 불 아랫부분으로 향하게 해주세요.'
+      },
+      STEP3: {
+        subtitle: '3단계: 손잡이를 꾹 눌러 불을 꺼요!',
+        voice: '손잡이를 꾹 눌러서 불을 완전히 꺼주세요!'
+      },
+      COMPLETE: {
+        subtitle: '성공! 불을 껐어요! 체험관에서도 직접 해봐요!',
+        voice: '와, 대단해요! 불을 완벽하게 껐어요! 체험관 안에서도 직접 해볼까요?'
+      }
+    };
+
+    function startSimulation() {
+      if (STATE.mode !== 'IDLE') return;
+      sound.playChime();
+      promoVideo.pause();
+      videoLayer.classList.add('hidden');
+      resetGameState();
+      enterStep('STEP1');
+    }
+
+    function returnToIdle() {
+      sound.stopSpray();
+      sound.stopSpeech();
+      STATE.mode = 'IDLE';
+      STATE.isDown = false;
+      videoLayer.classList.remove('hidden');
+      playPromoVideo();
+    }
+
+    function resetGameState() {
+      sound.stopSpray();
+      STATE.isDown = false;
+      STATE.lastActivity = performance.now();
+
+      STATE.pin.offsetX = 0;
+      STATE.pin.dragging = false;
+      STATE.pin.tapCount = 0;
+      STATE.pin.pulled = false;
+
+      STATE.hose.x = STATE.hose.restX;
+      STATE.hose.y = STATE.hose.restY;
+      STATE.hose.dragging = false;
+      STATE.hose.aimed = false;
+
+      STATE.fire.health = 1.0;
+      STATE.spray.isHolding = false;
+      STATE.particles = [];
+      STATE.confetti = [];
+    }
+
+    function enterStep(stepName) {
+      STATE.mode = stepName;
+      STATE.stepEnteredAt = performance.now();
+      STATE.voiceRepeated = false;
+      STATE.lastActivity = performance.now();
+
+      if (STEP_TEXTS[stepName]) {
+        sound.speak(STEP_TEXTS[stepName].voice);
+      }
+
+      if (stepName === 'COMPLETE') {
+        STATE.completeAt = performance.now();
+        sound.stopSpray();
+        sound.playFanfare();
+        spawnConfetti();
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 마우스 + 터치 통합 입력 핸들러 & 레터박스 좌표 정밀 보정
+     * ============================================================================
+     */
+    function extractClientXY(e) {
+      if (e.touches && e.touches.length > 0) {
+        return { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY };
+      }
+      if (e.changedTouches && e.changedTouches.length > 0) {
+        return { clientX: e.changedTouches[0].clientX, clientY: e.changedTouches[0].clientY };
+      }
+      return { clientX: e.clientX, clientY: e.clientY };
+    }
+
+    function getCanvasCoords(e) {
+      const { clientX, clientY } = extractClientXY(e);
+      const rect = canvas.getBoundingClientRect();
+      const targetRatio = CONFIG.WIDTH / CONFIG.HEIGHT;
+      const rectRatio = rect.width / rect.height;
+
+      let renderW = rect.width;
+      let renderH = rect.height;
+      let offsetX = 0;
+      let offsetY = 0;
+
+      if (rectRatio > targetRatio) {
+        renderW = rect.height * targetRatio;
+        offsetX = (rect.width - renderW) / 2;
+      } else if (rectRatio < targetRatio) {
+        renderH = rect.width / targetRatio;
+        offsetY = (rect.height - renderH) / 2;
+      }
+
+      return {
+        x: ((clientX - rect.left - offsetX) / renderW) * CONFIG.WIDTH,
+        y: ((clientY - rect.top - offsetY) / renderH) * CONFIG.HEIGHT
+      };
+    }
+
+    function isInsideRect(px, py, rx, ry, rw, rh) {
+      return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh;
+    }
+
+    // 대기 화면 진입
+    ['touchstart', 'mousedown', 'click'].forEach((evtName) => {
+      videoLayer.addEventListener(evtName, (e) => {
+        if (e.cancelable) e.preventDefault();
+        if (STATE.mode === 'IDLE') {
+          startSimulation();
+        }
+      }, { passive: false });
+    });
+
+    function onInputStart(e, isTouch) {
+      if (e.cancelable) e.preventDefault();
+      const now = performance.now();
+
+      if (isTouch) {
+        STATE.lastTouchTime = now;
+      } else if (now - STATE.lastTouchTime < 500) {
+        return;
+      }
+
+      if (STATE.mode === 'IDLE') return;
+
+      STATE.isDown = true;
+      STATE.lastActivity = now;
+      const pt = getCanvasCoords(e);
+      STATE.touchRipple = { x: pt.x, y: pt.y, time: now };
+
+      // 좌측 하단 '처음부터' 버튼
+      if (isInsideRect(pt.x, pt.y, STATE.resetBtn.x, STATE.resetBtn.y, STATE.resetBtn.w, STATE.resetBtn.h)) {
+        sound.playChime();
+        resetGameState();
+        enterStep('STEP1');
+        return;
+      }
+
+      // 1단계: 안전핀 (넓은 판정 240x240)
+      if (STATE.mode === 'STEP1' && !STATE.pin.pulled) {
+        const hitW = 240;
+        const hitH = 240;
+        if (isInsideRect(pt.x, pt.y, STATE.pin.baseX - hitW / 2, STATE.pin.baseY - hitH / 2, hitW, hitH)) {
+          STATE.pin.dragging = true;
+          STATE.pin.dragStartX = pt.x;
+        }
+      }
+
+      // 2단계: 호스 드래그 OR 불꽃 아랫부분 직접 터치
+      if (STATE.mode === 'STEP2' && !STATE.hose.aimed) {
+        const inHose = isInsideRect(pt.x, pt.y, STATE.hose.x - 110, STATE.hose.y - 110, 220, 220);
+        const inTarget = isInsideRect(pt.x, pt.y, STATE.fire.targetX - 180, STATE.fire.targetY - 130, 360, 260);
+
+        if (inTarget) {
+          completeStep2();
+        } else if (inHose) {
+          STATE.hose.dragging = true;
+        }
+      }
+
+      // 3단계: 파란 버튼 또는 소화기 손잡이 영역 꾹 누르기
+      if (STATE.mode === 'STEP3') {
+        const inBtn = isInsideRect(pt.x, pt.y, STATE.spray.btnX, STATE.spray.btnY, STATE.spray.btnW, STATE.spray.btnH);
+        const inHandle = isInsideRect(pt.x, pt.y, 460, 480, 280, 180);
+        if (inBtn || inHandle) {
+          STATE.spray.isHolding = true;
+          sound.startSpray();
+        }
+      }
+    }
+
+    function onInputMove(e, isTouch) {
+      if (e.cancelable) e.preventDefault();
+      if (!STATE.isDown || STATE.mode === 'IDLE') return;
+
+      const now = performance.now();
+      if (!isTouch && now - STATE.lastTouchTime < 500) return;
+
+      STATE.lastActivity = now;
+      const pt = getCanvasCoords(e);
+
+      // 1단계 드래그
+      if (STATE.mode === 'STEP1' && STATE.pin.dragging && !STATE.pin.pulled) {
+        const dx = pt.x - STATE.pin.dragStartX;
+        STATE.pin.offsetX = Math.max(-130, Math.min(130, dx));
+        if (Math.abs(STATE.pin.offsetX) >= CONFIG.PIN_DRAG_THRESHOLD) {
+          completeStep1();
+        }
+      }
+
+      // 2단계 호스 드래그
+      if (STATE.mode === 'STEP2' && STATE.hose.dragging && !STATE.hose.aimed) {
+        STATE.hose.x = Math.max(120, Math.min(CONFIG.WIDTH - 120, pt.x));
+        STATE.hose.y = Math.max(250, Math.min(CONFIG.HEIGHT - 100, pt.y));
+
+        const dist = Math.hypot(STATE.hose.x - STATE.fire.targetX, STATE.hose.y - STATE.fire.targetY);
+        if (dist <= CONFIG.HOSE_SNAP_RADIUS) {
+          completeStep2();
+        }
+      }
+    }
+
+    function onInputEnd(e, isTouch) {
+      if (e && e.cancelable) e.preventDefault();
+      const now = performance.now();
+      if (!isTouch && now - STATE.lastTouchTime < 500) return;
+
+      STATE.isDown = false;
+
+      // 1단계: 짧게 톡 누른 경우 탭 카운트 증가 (3회 터치 시 뽑힘)
+      if (STATE.mode === 'STEP1' && STATE.pin.dragging && !STATE.pin.pulled) {
+        if (Math.abs(STATE.pin.offsetX) < 35) {
+          STATE.pin.tapCount += 1;
+          sound.playPinPull();
+          if (STATE.pin.tapCount >= CONFIG.PIN_TAP_REQUIRED) {
+            completeStep1();
+          }
+        }
+        STATE.pin.dragging = false;
+        if (!STATE.pin.pulled) {
+          STATE.pin.offsetX = 0;
+        }
+      }
+
+      // 2단계: 손을 뗐을 때 목표 근처면 자동 흡착
+      if (STATE.mode === 'STEP2' && STATE.hose.dragging && !STATE.hose.aimed) {
+        STATE.hose.dragging = false;
+        const dist = Math.hypot(STATE.hose.x - STATE.fire.targetX, STATE.hose.y - STATE.fire.targetY);
+        if (dist <= CONFIG.HOSE_SNAP_RADIUS * 1.2) {
+          completeStep2();
+        } else {
+          STATE.hose.x = STATE.hose.restX;
+          STATE.hose.y = STATE.hose.restY;
+        }
+      }
+
+      // 3단계: 손을 떼면 분사 중지 (진압 게이지는 유지)
+      if (STATE.spray.isHolding) {
+        STATE.spray.isHolding = false;
+        sound.stopSpray();
+      }
+    }
+
+    canvas.addEventListener('touchstart', (e) => onInputStart(e, true), { passive: false });
+    window.addEventListener('touchmove', (e) => onInputMove(e, true), { passive: false });
+    window.addEventListener('touchend', (e) => onInputEnd(e, true), { passive: false });
+    window.addEventListener('touchcancel', (e) => onInputEnd(e, true), { passive: false });
+
+    canvas.addEventListener('mousedown', (e) => onInputStart(e, false));
+    window.addEventListener('mousemove', (e) => onInputMove(e, false));
+    window.addEventListener('mouseup', (e) => onInputEnd(e, false));
+
+    function completeStep1() {
+      STATE.pin.pulled = true;
+      STATE.pin.dragging = false;
+      sound.playPinPull();
+      setTimeout(() => {
+        if (STATE.mode === 'STEP1') enterStep('STEP2');
+      }, 350);
+    }
+
+    function completeStep2() {
+      STATE.hose.aimed = true;
+      STATE.hose.dragging = false;
+      STATE.hose.x = STATE.fire.targetX - 180;
+      STATE.hose.y = STATE.fire.targetY + 55;
+      sound.playHoseAim();
+      setTimeout(() => {
+        if (STATE.mode === 'STEP2') enterStep('STEP3');
+      }, 350);
+    }
+
+    /**
+     * ============================================================================
+     * 파티클 & 축하 꽃가루
+     * ============================================================================
+     */
+    function spawnPowderParticles() {
+      const startX = STATE.hose.x + 25;
+      const startY = STATE.hose.y - 15;
+      const angle = Math.atan2((STATE.fire.y + 10) - startY, STATE.fire.x - startX);
+
+      for (let i = 0; i < 6; i++) {
+        const spread = (Math.random() - 0.5) * 0.28;
+        const speed = 14 + Math.random() * 7;
+        STATE.particles.push({
+          x: startX,
+          y: startY,
+          vx: Math.cos(angle + spread) * speed,
+          vy: Math.sin(angle + spread) * speed,
+          size: 12 + Math.random() * 18,
+          alpha: 0.95,
+          life: 1.0
+        });
+      }
+    }
+
+    function spawnConfetti() {
+      const colors = ['#ef4444', '#facc15', '#3b82f6', '#10b981', '#a855f7'];
+      for (let i = 0; i < 85; i++) {
+        STATE.confetti.push({
+          x: Math.random() * CONFIG.WIDTH,
+          y: -20 - Math.random() * 300,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 3 + Math.random() * 5,
+          size: 14 + Math.random() * 12,
+          color: colors[i % colors.length],
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.15
+        });
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 업데이트 & 렌더링 루프
+     * ============================================================================
+     */
+    let lastFrameTime = performance.now();
+
+    function update(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      if (STATE.mode === 'IDLE') return;
+
+      const idleElapsed = now - STATE.lastActivity;
+      if (idleElapsed >= CONFIG.IDLE_TIMEOUT_MS) {
+        returnToIdle();
+        return;
+      }
+
+      if (!STATE.voiceRepeated && STATE.mode !== 'COMPLETE' && now - STATE.stepEnteredAt >= 5500) {
+        STATE.voiceRepeated = true;
+        if (STEP_TEXTS[STATE.mode]) {
+          sound.speak(STEP_TEXTS[STATE.mode].voice);
+        }
+      }
+
+      if (STATE.mode === 'STEP3' && STATE.spray.isHolding) {
+        spawnPowderParticles();
+        STATE.fire.health = Math.max(0, STATE.fire.health - dt / CONFIG.SPRAY_REQUIRED_SEC);
+        if (STATE.fire.health <= 0) {
+          STATE.spray.isHolding = false;
+          enterStep('COMPLETE');
+        }
+      }
+
+      if (STATE.mode === 'COMPLETE' && now - STATE.completeAt >= CONFIG.COMPLETE_STAY_MS) {
+        returnToIdle();
+        return;
+      }
+
+      for (let i = STATE.particles.length - 1; i >= 0; i--) {
+        const p = STATE.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.size += 0.8;
+        p.life -= dt * 1.9;
+        p.alpha = Math.max(0, p.life);
+        if (p.life <= 0) STATE.particles.splice(i, 1);
+      }
+
+      for (const c of STATE.confetti) {
+        c.x += c.vx;
+        c.y += c.vy;
+        c.rot += c.vRot;
+      }
+    }
+
+    function drawBackground() {
+      const wallGrad = ctx.createLinearGradient(0, 0, 0, 520);
+      wallGrad.addColorStop(0, '#fef9c3');
+      wallGrad.addColorStop(1, '#fde68a');
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(0, 0, CONFIG.WIDTH, 520);
+
+      const floorGrad = ctx.createLinearGradient(0, 520, 0, CONFIG.HEIGHT);
+      floorGrad.addColorStop(0, '#e2e8f0');
+      floorGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, 520, CONFIG.WIDTH, CONFIG.HEIGHT - 520);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(0, 514, CONFIG.WIDTH, 12);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
+      ctx.fillRect(0, 995, CONFIG.WIDTH, 85);
+    }
+
+    function drawTopHUD(now) {
+      const steps = [
+        { label: '1. 안전핀 뽑기' },
+        { label: '2. 호스 겨누기' },
+        { label: '3. 손잡이 누르기' }
+      ];
+      const order = { STEP1: 1, STEP2: 2, STEP3: 3, COMPLETE: 4 };
+      const curOrder = order[STATE.mode] || 1;
+
+      steps.forEach((st, idx) => {
+        const bx = 130 + idx * 270;
+        const by = 36;
+        const bw = 245;
+        const bh = 62;
+        const stepNum = idx + 1;
+
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 31);
+        if (stepNum < curOrder) ctx.fillStyle = '#10b981';
+        else if (stepNum === curOrder) ctx.fillStyle = '#ef4444';
+        else ctx.fillStyle = '#94a3b8';
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 28px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(stepNum < curOrder ? `✔ ${st.label}` : st.label, bx + bw / 2, by + bh / 2);
+      });
+
+      const textObj = STEP_TEXTS[STATE.mode];
+      if (textObj) {
+        const subX = 130;
+        const subY = 120;
+        const subW = CONFIG.WIDTH - 260;
+        const subH = 92;
+
+        ctx.beginPath();
+        ctx.roundRect(subX, subY, subW, subH, 22);
+        ctx.fillStyle = STATE.mode === 'COMPLETE' ? '#047857' : 'rgba(15, 23, 42, 0.9)';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = STATE.mode === 'COMPLETE' ? '#6ee7b7' : '#facc15';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 46px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(textObj.subtitle, CONFIG.WIDTH / 2, subY + subH / 2);
+      }
+
+      const idleElapsed = now - STATE.lastActivity;
+      if (idleElapsed >= CONFIG.COUNTDOWN_START_MS) {
+        const remain = Math.max(1, Math.ceil((CONFIG.IDLE_TIMEOUT_MS - idleElapsed) / 1000));
+        ctx.beginPath();
+        ctx.roundRect(CONFIG.WIDTH - 540, 36, 410, 62, 18);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fill();
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 26px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`잠시 후 안내영상으로 복귀 (${remain}초)`, CONFIG.WIDTH - 335, 67);
+      }
+    }
+
+    function drawFire(now) {
+      const fx = STATE.fire.x;
+      const fy = STATE.fire.y;
+
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.roundRect(fx - 110, fy + 15, 220, 65, 12);
+      ctx.fill();
+
+      const barW = 260;
+      const barH = 26;
+      const barX = fx - barW / 2;
+      const barY = fy + 92;
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 13);
+      ctx.fill();
+
+      ctx.fillStyle = STATE.fire.health > 0.3 ? '#ef4444' : '#10b981';
+      ctx.beginPath();
+      ctx.roundRect(barX + 4, barY + 4, (barW - 8) * STATE.fire.health, barH - 8, 9);
+      ctx.fill();
+
+      if (STATE.mode === 'STEP2' && !STATE.hose.aimed) {
+        const pulse = 1 + Math.sin(now * 0.008) * 0.12;
+        ctx.save();
+        ctx.translate(STATE.fire.targetX, STATE.fire.targetY);
+        ctx.scale(pulse, pulse);
+        ctx.beginPath();
+        ctx.arc(0, 0, 75, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.fill();
+        ctx.lineWidth = 7;
+        ctx.setLineDash([16, 12]);
+        ctx.strokeStyle = '#facc15';
+        ctx.stroke();
+
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '900 24px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('여기 터치!', 0, 8);
+        ctx.restore();
+      }
+
+      if (STATE.fire.health <= 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(fx, fy - 30 - Math.sin(now * 0.004) * 15, 45, 0, Math.PI * 2);
+        ctx.arc(fx + 35, fy - 55 - Math.cos(now * 0.004) * 15, 35, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      const s = 0.35 + STATE.fire.health * 0.65;
+      const flicker = Math.sin(now * 0.018) * 14;
+      const flicker2 = Math.cos(now * 0.023) * 12;
+
+      ctx.save();
+      ctx.translate(fx, fy + 20);
+      ctx.scale(s, s);
+
+      ctx.beginPath();
+      ctx.moveTo(-115, 0);
+      ctx.quadraticCurveTo(-130, -130, -35 + flicker, -230);
+      ctx.quadraticCurveTo(0, -280 + flicker2, 35 - flicker, -220);
+      ctx.quadraticCurveTo(130, -130, 115, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = '#fef08a';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-80, 0);
+      ctx.quadraticCurveTo(-85, -95, -20 - flicker2, -170);
+      ctx.quadraticCurveTo(25 + flicker, -140, 80, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#f97316';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(-45, 0);
+      ctx.quadraticCurveTo(-45, -60, 0 + flicker, -110);
+      ctx.quadraticCurveTo(45, -60, 45, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#facc15';
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawExtinguisher(now) {
+      const cx = 600;
+      const cy = 760;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(cx - 95, cy - 120, 190, 290, [75, 75, 22, 22]);
+      const bodyGrad = ctx.createLinearGradient(cx - 95, 0, cx + 95, 0);
+      bodyGrad.addColorStop(0, '#b91c1c');
+      bodyGrad.addColorStop(0.35, '#ef4444');
+      bodyGrad.addColorStop(1, '#991b1b');
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.roundRect(cx - 65, cy - 25, 130, 115, 12);
+      ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '900 30px "Malgun Gothic", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('소화기', cx, cy + 22);
+      ctx.font = 'bold 20px "Malgun Gothic", sans-serif';
+      ctx.fillText('ABC 분말', cx, cy + 58);
+
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(cx - 28, cy - 165, 56, 48);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy - 138, 22, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy - 138, 13, -Math.PI * 0.75, -Math.PI * 0.25);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#10b981';
+      ctx.stroke();
+
+      const squeezeOffset = STATE.spray.isHolding ? 22 : 0;
+
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(cx - 15, cy - 155, 165, 22, 8);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(cx - 10, cy - 168);
+      ctx.rotate((squeezeOffset * Math.PI) / 180);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(0, -18, 175, 24, 10);
+      ctx.fill();
+      ctx.restore();
+
+      if (!STATE.pin.pulled) {
+        const px = STATE.pin.baseX + STATE.pin.offsetX;
+        const py = STATE.pin.baseY;
+
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(px - 65, py - 6, 70, 12);
+
+        ctx.beginPath();
+        ctx.arc(px + 25, py, 34, 0, Math.PI * 2);
+        ctx.lineWidth = 12;
+        ctx.strokeStyle = '#facc15';
+        ctx.stroke();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#854d0e';
+        ctx.stroke();
+
+        if (STATE.mode === 'STEP1') {
+          const arrowShift = Math.sin(now * 0.008) * 18;
+          ctx.fillStyle = '#ef4444';
+          ctx.font = '900 48px "Malgun Gothic", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('➡ 뽑기!', px + 72 + arrowShift, py + 14);
+
+          if (STATE.pin.tapCount > 0) {
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 26px "Malgun Gothic", sans-serif';
+            ctx.fillText(`터치 ${STATE.pin.tapCount}/${CONFIG.PIN_TAP_REQUIRED}`, px + 72, py + 54);
+          }
+        }
+      }
+
+      const hx = STATE.hose.x;
+      const hy = STATE.hose.y;
+
+      ctx.beginPath();
+      ctx.moveTo(cx - 25, cy - 148);
+      ctx.bezierCurveTo(cx - 170, cy - 140, hx - 90, hy + 80, hx, hy);
+      ctx.lineWidth = 24;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(hx, hy);
+      const aimAngle = STATE.hose.aimed
+        ? Math.atan2(STATE.fire.y - hy, STATE.fire.x - hx)
+        : -0.4;
+      ctx.rotate(aimAngle);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-10, -18, 65, 36, 8);
+      ctx.fill();
+      ctx.restore();
+
+      if (STATE.mode === 'STEP2' && !STATE.hose.aimed) {
+        const pulse = 1 + Math.sin(now * 0.008) * 0.1;
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.scale(pulse, pulse);
+        ctx.beginPath();
+        ctx.arc(0, 0, 68, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.25)';
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#2563eb';
+        ctx.stroke();
+        ctx.fillStyle = '#1e3a8a';
+        ctx.font = '900 24px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('호스 잡기', 0, 96);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function drawStep3Button(now) {
+      if (STATE.mode !== 'STEP3') return;
+
+      const { btnX, btnY, btnW, btnH, isHolding } = STATE.spray;
+      const scale = isHolding ? 0.95 : 1 + Math.sin(now * 0.007) * 0.03;
+
+      ctx.save();
+      ctx.translate(btnX + btnW / 2, btnY + btnH / 2);
+      ctx.scale(scale, scale);
+
+      ctx.beginPath();
+      ctx.roundRect(-btnW / 2, -btnH / 2, btnW, btnH, 36);
+      ctx.fillStyle = isHolding ? '#1d4ed8' : '#2563eb';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = isHolding ? '#facc15' : '#93c5fd';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 42px "Malgun Gothic", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isHolding ? '💦 분사 중!' : '👇 손잡이 꾹 누르기', 0, -14);
+
+      const pct = Math.round((1 - STATE.fire.health) * 100);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 28px "Malgun Gothic", sans-serif';
+      ctx.fillText(`진압률 ${pct}%`, 0, 42);
+
+      ctx.restore();
+    }
+
+    function drawParticles(now) {
+      for (const p of STATE.particles) {
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (STATE.mode === 'COMPLETE') {
+        for (const c of STATE.confetti) {
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.rot);
+          ctx.fillStyle = c.color;
+          ctx.fillRect(-c.size / 2, -c.size / 2, c.size, c.size * 0.6);
+          ctx.restore();
+        }
+      }
+
+      if (STATE.touchRipple) {
+        const age = (now - STATE.touchRipple.time) / 400;
+        if (age < 1) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(STATE.touchRipple.x, STATE.touchRipple.y, 20 + age * 45, 0, Math.PI * 2);
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = `rgba(250, 204, 21, ${1 - age})`;
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          STATE.touchRipple = null;
+        }
+      }
+    }
+
+    function drawResetButton() {
+      const { x, y, w, h } = STATE.resetBtn;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 16);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#64748b';
+      ctx.stroke();
+
+      ctx.fillStyle = '#334155';
+      ctx.font = 'bold 26px "Malgun Gothic", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('↺ 처음부터', x + w / 2, y + h / 2);
+      ctx.restore();
+    }
+
+    function render(now) {
+      try {
+        update(now);
+
+        ctx.clearRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+        if (STATE.mode !== 'IDLE') {
+          drawBackground();
+          drawTopHUD(now);
+          drawFire(now);
+          drawExtinguisher(now);
+          drawStep3Button(now);
+          drawParticles(now);
+          drawResetButton();
+        }
+      } catch (err) {
+        console.error('Render error:', err);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    playPromoVideo();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
